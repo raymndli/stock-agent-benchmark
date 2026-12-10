@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stock-benchmark"
+version = "0.1.0"
+description = "Inspect AI benchmarks for the stock research agent"
+requires-python = ">=3.12"
+dependencies = [
+    "inspect-ai==0.3.294",
+    "httpx==0.28.1",
+    "pydantic==2.14.4",
+    "python-dotenv==1.2.4",
+    "starlette==1.10.0",
+    "uvicorn==0.54.0",
+]
+
+# The stock-agent runtime, prompts, and Pi configuration come from the sibling
+# stock_agent checkout or STOCK_AGENT_DIR. requirements.txt includes its runtime dependencies.
+[project.optional-dependencies]
+test = ["pytest==9.2.0"]
+
+[tool.setuptools]
+py-modules = ["benchmark_paths", "eval_runner", "inspect_eval", "judge", "report"]
+packages = ["datasets", "eval_judge", "inspect_bridge"]
+
+[tool.setuptools.package-data]
+datasets = ["*.json"]

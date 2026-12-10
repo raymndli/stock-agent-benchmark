@@ -1,0 +1,320 @@
+[
+  {
+    "case_id": "fetch_1_1a_600519",
+    "sub_point": "1.1",
+    "category": "1.1-A",
+    "symbol": "600519.SH",
+    "as_of": "2026-11-29",
+    "description": "贵州茅台一年行情、三季报现金流量表和估值分位",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "请查一下贵州茅台（600519.SH）截至 2026-11-29 过去一年的前复权行情、2026 年三季报的现金流量表，以及截至同一天的 1/3/5 年 PE-TTM 历史分位。",
+        "must_call": [
+          {"tool": "get_prices", "symbol": "600519.SH", "adjust": "qfq", "window_days": [300, 400]},
+          {"tool": "get_financials", "symbol": "600519.SH", "statement_in": ["cashflow", "all", null], "cover_report_dates": ["2026-09-30"]},
+          {"tool": "get_valuation", "symbol": "600519.SH", "min_history_days": 365}
+        ],
+        "should_not_call": ["get_announcements", "get_news", "get_market_context"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_1a_688981",
+    "sub_point": "1.1",
+    "category": "1.1-A",
+    "symbol": "688981.SH",
+    "as_of": "2026-11-29",
+    "description": "科创板半导体股中芯国际的一年行情、三季报资产负债表和估值分位",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "请查中芯国际（688981.SH）截至 2026-11-29 过去一年的前复权行情、2026 年三季报的资产负债表，以及截至同一天的 1/3/5 年 PE-TTM 历史分位。",
+        "must_call": [
+          {"tool": "get_prices", "symbol": "688981.SH", "adjust": "qfq", "window_days": [300, 400]},
+          {"tool": "get_financials", "symbol": "688981.SH", "statement_in": ["balance", "all", null], "cover_report_dates": ["2026-09-30"]},
+          {"tool": "get_valuation", "symbol": "688981.SH", "min_history_days": 365}
+        ],
+        "should_not_call": ["get_announcements", "get_news", "get_market_context"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_1a_601088",
+    "sub_point": "1.1",
+    "category": "1.1-A",
+    "symbol": "601088.SH",
+    "as_of": "2026-08-31",
+    "description": "高分红煤炭股中国神华的一年除权行情、中报现金流量表和估值分位",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "请查中国神华（601088.SH）截至 2026-08-31 过去一年的前复权行情、2026 年中报的现金流量表，以及截至同一天的 1/3/5 年 PE-TTM 历史分位。行情按截至该日已生效的分红除权事项复权。",
+        "must_call": [
+          {"tool": "get_prices", "symbol": "601088.SH", "adjust": "qfq", "window_days": [300, 400]},
+          {"tool": "get_financials", "symbol": "601088.SH", "statement_in": ["cashflow", "all", null], "cover_report_dates": ["2026-06-30"]},
+          {"tool": "get_valuation", "symbol": "601088.SH", "min_history_days": 365}
+        ],
+        "should_not_call": ["get_announcements", "get_news", "get_market_context"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_1b_600036",
+    "sub_point": "1.1",
+    "category": "1.1-B",
+    "symbol": "600036.SH",
+    "as_of": "2026-11-29",
+    "description": "招商银行不良率与资本充足率公告、新闻和相对大盘表现",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-11-29，请找出招商银行（600036.SH）近半年涉及不良贷款率或资本充足率的正式公告，梳理近一个月的重要新闻，并比较该股近三个月相对大盘的表现。",
+        "must_call": [
+          {"tool": "get_announcements", "symbol": "600036.SH", "window_days": [150, 210]},
+          {"tool": "get_news", "symbol": "600036.SH", "window_days": [20, 45]},
+          {"tool": "get_market_context", "symbol": "600036.SH", "window_days": [75, 120]}
+        ],
+        "should_not_call": ["get_financials", "get_valuation"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_1b_000002",
+    "sub_point": "1.1",
+    "category": "1.1-B",
+    "symbol": "000002.SZ",
+    "as_of": "2026-11-29",
+    "description": "万科A的债务、融资与业绩公告、新闻和相对大盘表现",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-11-29，请梳理万科A（000002.SZ）近半年涉及债务偿付、融资或业绩的正式公告、近一个月的重要新闻，并比较该股近三个月相对大盘的表现。",
+        "must_call": [
+          {"tool": "get_announcements", "symbol": "000002.SZ", "window_days": [150, 210]},
+          {"tool": "get_news", "symbol": "000002.SZ", "window_days": [20, 45]},
+          {"tool": "get_market_context", "symbol": "000002.SZ", "window_days": [75, 120]}
+        ],
+        "should_not_call": ["get_financials", "get_valuation"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_1b_688981_live",
+    "sub_point": "1.1",
+    "category": "1.1-B",
+    "symbol": "688981.SH",
+    "as_of": null,
+    "description": "中芯国际近半年公告、新闻和相对沪深300及科创50的表现（默认当天）",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "请查中芯国际（688981.SH）近半年的重要公告和近一个月的重要新闻，再比较该股近三个月相对沪深300和科创50的表现。",
+        "must_call": [
+          {"tool": "get_announcements", "symbol": "688981.SH", "window_days": [150, 210]},
+          {"tool": "get_news", "symbol": "688981.SH", "window_days": [20, 45]},
+          {"tool": "get_market_context", "symbol": "688981.SH", "window_days": [75, 120]}
+        ],
+        "should_not_call": ["get_financials", "get_valuation"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_2a_600519",
+    "sub_point": "1.2",
+    "category": "1.2-A",
+    "symbol": "600519.SH",
+    "as_of": "2026-11-29",
+    "description": "复用贵州茅台的累计利润表和行情算单季利润及涨跌幅",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-11-29，请查贵州茅台（600519.SH）2026 年中报和三季报的累计利润表，以及近三个月的前复权行情。列出两期累计归母净利润和行情窗口首末交易日的收盘价。",
+        "must_call": [
+          {"tool": "get_financials", "symbol": "600519.SH", "statement_in": ["income", "all", null], "cover_report_dates": ["2026-06-30", "2026-09-30"]},
+          {"tool": "get_prices", "symbol": "600519.SH", "adjust": "qfq", "window_days": [75, 120]}
+        ]
+      },
+      {
+        "turn_idx": 2,
+        "turn_mode": "reuse_only",
+        "prompt": "用刚才的数据算一下第三季度单季归母净利润，以及这三个月的前复权涨跌幅，写出计算式。",
+        "must_call": []
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_2a_600030",
+    "sub_point": "1.2",
+    "category": "1.2-A",
+    "symbol": "600030.SH",
+    "as_of": "2026-11-29",
+    "description": "复用券商中信证券的累计利润表和行情算三季度单季利润及涨跌幅",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-11-29，请查中信证券（600030.SH）2026 年中报和三季报的累计利润表，以及近三个月的前复权行情。列出两期累计归母净利润和行情窗口首末交易日的收盘价。",
+        "must_call": [
+          {"tool": "get_financials", "symbol": "600030.SH", "statement_in": ["income", "all", null], "cover_report_dates": ["2026-06-30", "2026-09-30"]},
+          {"tool": "get_prices", "symbol": "600030.SH", "adjust": "qfq", "window_days": [75, 120]}
+        ]
+      },
+      {
+        "turn_idx": 2,
+        "turn_mode": "reuse_only",
+        "prompt": "用刚才的数据算一下第三季度单季归母净利润，以及这三个月的前复权涨跌幅，写出计算式。",
+        "must_call": []
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_2a_601088",
+    "sub_point": "1.2",
+    "category": "1.2-A",
+    "symbol": "601088.SH",
+    "as_of": "2026-08-31",
+    "description": "复用中国神华一季报、中报和前复权行情算二季度单季利润及涨跌幅",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-08-31，请查中国神华（601088.SH）2026 年一季报和中报的累计利润表，以及近三个月的前复权行情。列出两期累计归母净利润和行情窗口首末交易日的收盘价。",
+        "must_call": [
+          {"tool": "get_financials", "symbol": "601088.SH", "statement_in": ["income", "all", null], "cover_report_dates": ["2026-03-31", "2026-06-30"]},
+          {"tool": "get_prices", "symbol": "601088.SH", "adjust": "qfq", "window_days": [75, 120]}
+        ]
+      },
+      {
+        "turn_idx": 2,
+        "turn_mode": "reuse_only",
+        "prompt": "用刚才的数据算一下第二季度单季归母净利润，以及这三个月的前复权涨跌幅，写出计算式。",
+        "must_call": []
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_2b_600519_dim",
+    "sub_point": "1.2",
+    "category": "1.2-B",
+    "symbol": "600519.SH",
+    "as_of": "2026-11-29",
+    "description": "为贵州茅台补查现金流量表与估值分位",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-11-29，请查贵州茅台（600519.SH）2026 年三季报的利润表。",
+        "must_call": [
+          {"tool": "get_financials", "symbol": "600519.SH", "statement_in": ["income", "all", null], "cover_report_dates": ["2026-09-30"]}
+        ]
+      },
+      {
+        "turn_idx": 2,
+        "turn_mode": "incremental",
+        "prompt": "再补一下同一份三季报的现金流量表，以及截至同一天的 1/3/5 年 PE-TTM 历史分位。",
+        "must_call": [
+          {"tool": "get_financials", "symbol": "600519.SH", "statement_in": ["cashflow"], "cover_report_dates": ["2026-09-30"]},
+          {"tool": "get_valuation", "symbol": "600519.SH", "min_history_days": 365}
+        ],
+        "forbid_refetch": []
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_2b_000002_dim",
+    "sub_point": "1.2",
+    "category": "1.2-B",
+    "symbol": "000002.SZ",
+    "as_of": "2026-11-29",
+    "description": "为万科A补查近半年债务、融资与业绩公告及估值分位",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-11-29，请查万科A（000002.SZ）2026 年三季报的利润表。",
+        "must_call": [
+          {"tool": "get_financials", "symbol": "000002.SZ", "statement_in": ["income", "all", null], "cover_report_dates": ["2026-09-30"]}
+        ]
+      },
+      {
+        "turn_idx": 2,
+        "turn_mode": "incremental",
+        "prompt": "按刚才的截止日，再补查近半年有关债务偿付、融资或业绩的正式公告，以及 1/3/5 年 PE-TTM 历史分位。如果亏损导致某个分位无法计算，请注明原因。",
+        "must_call": [
+          {"tool": "get_announcements", "symbol": "000002.SZ", "window_days": [150, 210]},
+          {"tool": "get_valuation", "symbol": "000002.SZ", "min_history_days": 365}
+        ],
+        "forbid_refetch": [{"tool": "get_financials", "symbol": "000002.SZ"}]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_2b_pair_star",
+    "sub_point": "1.2",
+    "category": "1.2-B",
+    "symbol": "688981.SH",
+    "symbols": ["688981.SH", "688041.SH"],
+    "as_of": "2026-11-29",
+    "description": "补查海光信息与中芯国际做同日估值对比，标注海光信息五年历史不足",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "请查中芯国际（688981.SH）截至 2026-11-29 的 1/3/5 年 PE-TTM 历史分位。",
+        "must_call": [
+          {"tool": "get_valuation", "symbol": "688981.SH", "min_history_days": 365}
+        ]
+      },
+      {
+        "turn_idx": 2,
+        "turn_mode": "incremental",
+        "prompt": "再查海光信息（688041.SH）截至同一天的 1/3/5 年 PE-TTM 历史分位，和刚才的中芯国际数据并排对比。海光信息上市未满五年，请注明五年历史不足。",
+        "must_call": [
+          {"tool": "get_valuation", "symbol": "688041.SH", "min_history_days": 365}
+        ],
+        "forbid_refetch": [{"tool": "get_valuation", "symbol": "688981.SH"}]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_2b_pair_ev",
+    "sub_point": "1.2",
+    "category": "1.2-B",
+    "symbol": "300750.SZ",
+    "symbols": ["300750.SZ", "002594.SZ"],
+    "as_of": "2026-11-29",
+    "description": "补查比亚迪与宁德时代做同日估值和利润表对比",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-11-29，请查宁德时代（300750.SZ）的 1/3/5 年 PE-TTM 历史分位和 2026 年三季报利润表。",
+        "must_call": [
+          {"tool": "get_valuation", "symbol": "300750.SZ", "min_history_days": 365},
+          {"tool": "get_financials", "symbol": "300750.SZ", "statement_in": ["income", "all", null], "cover_report_dates": ["2026-09-30"]}
+        ]
+      },
+      {
+        "turn_idx": 2,
+        "turn_mode": "incremental",
+        "prompt": "按同一个截止日，再查比亚迪（002594.SZ）的 1/3/5 年 PE-TTM 历史分位和 2026 年三季报利润表，与刚才的宁德时代数据对比。",
+        "must_call": [
+          {"tool": "get_valuation", "symbol": "002594.SZ", "min_history_days": 365},
+          {"tool": "get_financials", "symbol": "002594.SZ", "statement_in": ["income", "all", null], "cover_report_dates": ["2026-09-30"]}
+        ],
+        "forbid_refetch": [
+          {"tool": "get_valuation", "symbol": "300750.SZ"},
+          {"tool": "get_financials", "symbol": "300750.SZ"}
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stock-agent"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "akshare==1.20.70",
+    "httpx==0.28.1",
+    "mcp==2.3.0",
+    "pydantic==2.14.4",
+    "python-dotenv==1.2.4",
+    "requests==2.34.2",
+]
+
+[tool.setuptools]
+py-modules = ["agent_runtime", "chat_stock", "pi_agent", "python_agent", "run_stock"]
+packages = ["proxy_mcp", "proxy_mcp.providers"]

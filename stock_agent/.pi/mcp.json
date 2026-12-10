@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "stock-eval-proxy": {
+      "type": "stdio",
+      "command": "./.venv/bin/python",
+      "args": ["-E", "-s", "-m", "proxy_mcp.server"],
+      "cwd": ".",
+      "exposure": "hidden",
+      "toolExposure": {
+        "get_prices": "direct",
+        "get_financials": "direct",
+        "get_news": "direct",
+        "get_announcements": "direct",
+        "get_valuation": "direct",
+        "get_market_context": "direct"
+      }
+    }
+  }
+}

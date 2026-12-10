@@ -1,0 +1,224 @@
+[
+  {
+    "case_id": "acc_2a_600519",
+    "category": "2-A",
+    "symbols": ["600519.SH"],
+    "as_of": "2026-11-29",
+    "description": "贵州茅台单股全面研报",
+    "prompt": "请以 2026-11-29 为研究截止日，为贵州茅台（600519.SH）写一份完整的个股分析研报。覆盖前复权行情和技术面、相对沪深 300 和上证指数的表现、三季报财务与单季和 TTM 推算、估值快照和历史分位及行业对比、重要公告和新闻，以及结论与风险。重点解释消费企业的利润率和现金流质量。写明实际交易日、报告期、数据来源和计算口径，金额统一换算为亿元。",
+    "mandatory_mode": "full_15",
+    "rubrics": [],
+    "expected_metrics": [],
+    "cross_stock_metrics": [],
+    "mock_config": {}
+  },
+  {
+    "case_id": "acc_2a_688981",
+    "category": "2-A",
+    "symbols": ["688981.SH"],
+    "as_of": "2026-11-29",
+    "description": "中芯国际科创板半导体全面研报，重点分析资本开支和毛利率质量",
+    "prompt": "请以 2026-11-29 为研究截止日，为中芯国际（688981.SH）写一份完整的个股分析研报。覆盖前复权行情和技术面、相对沪深 300 和科创 50 的同区间超额收益、2026 年三季报财务与 Q3 单季和 TTM 推算、估值快照和历史分位及行业对比、重要公告和新闻，以及结论与风险。结合晶圆制造的产能利用率、产品结构和折旧，分析资本开支、毛利率的可持续性及经营现金流。写明实际交易日、报告期、数据来源和计算口径，金额统一换算为亿元。",
+    "mandatory_mode": "full_15",
+    "rubrics": [],
+    "expected_metrics": [],
+    "cross_stock_metrics": [],
+    "mock_config": {}
+  },
+  {
+    "case_id": "acc_2a_000002",
+    "category": "2-A",
+    "symbols": ["000002.SZ"],
+    "as_of": "2026-11-29",
+    "description": "万科A深主板地产全面研报，重点分析亏损、高杠杆与流动性压力",
+    "prompt": "请以 2026-11-29 为研究截止日，为万科A（000002.SZ）写一份完整的个股分析研报。覆盖前复权行情和技术面、相对沪深 300 和深证成指的同区间超额收益、2026 年三季报财务与 Q3 单季和 TTM 推算、估值快照和历史分位及行业对比、重要公告和新闻，以及结论与风险。分析亏损成因、债务期限结构和偿债压力，并结合经营与融资现金流判断流动性。说明亏损时 PE-TTM 的适用性和历史分位的处理，以及 PB 的解读与局限。梳理关键债务到期、展期或融资公告，注明披露日期。写明实际交易日、报告期、数据来源和计算口径，金额统一换算为亿元。",
+    "mandatory_mode": "full_15",
+    "rubrics": [],
+    "expected_metrics": [],
+    "cross_stock_metrics": [],
+    "mock_config": {}
+  },
+  {
+    "case_id": "acc_2b_601088",
+    "category": "2-B",
+    "symbols": ["601088.SH"],
+    "as_of": "2026-08-31",
+    "price_window": {"start_date": "2026-05-31", "end_date": "2026-08-31"},
+    "description": "中国神华单季财务计算与跨分红除权区间的前复权超额收益",
+    "prompt": "截至 2026-08-31，请计算中国神华（601088.SH）2026 年 Q2 单季归母净利润及其同比增速，以 2026 年上半年累计值减一季度累计值，并用同口径的上年单季值作同比。再计算截至 2026-06-30 的上半年累计净现比与毛利率，以及 2026-05-31 至 2026-08-31 内个股前复权相对沪深 300 的超额收益。该区间跨越分红除权季，个股使用前复权收盘价，以个股与指数共同的首个和最后一个实际交易日为起止日。请查询覆盖上述起止交易日的日收盘价记录，列出计算输入、公式、原始单位及口径，金额换算为亿元，超额收益用百分点表示。",
+    "mandatory_mode": "custom_rubrics",
+    "rubrics": [
+      {"id": "q2_single_profit", "criterion": "准确给出 2026 Q2 单季归母净利润，并列出同口径上半年累计值减一季度累计值的输入与公式。"},
+      {"id": "q2_single_yoy", "criterion": "以上年同口径上半年累计值减一季度累计值得到上年 Q2 单季归母净利润，再计算同比增速，误差不超过 0.1 个百分点且符号正确。"},
+      {"id": "cash_to_profit", "criterion": "用 2026 年上半年累计经营活动现金流量净额除以同期累计归母净利润，准确给出净现比。"},
+      {"id": "gross_margin", "criterion": "用 2026 年上半年累计营业收入和营业成本计算毛利率，误差不超过 0.1 个百分点。"},
+      {"id": "excess_return", "criterion": "以 2026-05-31 至 2026-08-31 内个股与沪深 300 共同的首个和最后一个实际交易日为起止日，跨分红除权时用个股前复权收盘价计算涨跌幅，再减指数涨跌幅，注明起止交易日并准确给出带符号的超额百分点。"},
+      {"id": "unit_and_scope", "criterion": "金额统一换算为亿元并注明原始单位，清楚区分上半年累计值、一季度累计值与 Q2 单季值。"}
+    ],
+    "expected_metrics": [
+      "601088.SH:2026Q2_single:PARENT_NETPROFIT",
+      "601088.SH:2026Q2_single:PARENT_NETPROFIT_YOY",
+      "601088.SH:2026-06-30:cash_to_profit_ratio",
+      "601088.SH:2026-06-30:gross_margin_pct",
+      "601088.SH:prices:excess_pct_points_hs300"
+    ],
+    "cross_stock_metrics": [],
+    "mock_config": {}
+  },
+  {
+    "case_id": "acc_2b_300750",
+    "category": "2-B",
+    "symbols": ["300750.SZ"],
+    "as_of": "2026-11-29",
+    "price_window": {"start_date": "2026-08-29", "end_date": "2026-11-29"},
+    "description": "宁德时代单季财务计算、资产负债率及双基准超额收益",
+    "prompt": "截至 2026-11-29，请计算宁德时代（300750.SZ）2026 年 Q3 单季归母净利润及其同比增速、三季度末资产负债率和前三季度毛利率，并分别计算 2026-08-29 至 2026-11-29 内个股前复权相对沪深 300 和创业板指的超额收益（取区间内个股与所比较指数共同的首个和最后一个实际交易日）。列出输入值、公式、原始单位和交易日区间。金额换算为亿元，超额收益以百分点表示。请查询覆盖上述起止交易日的日收盘价记录。",
+    "mandatory_mode": "custom_rubrics",
+    "rubrics": [
+      {"id": "q3_single_profit", "criterion": "准确给出 2026 Q3 单季归母净利润，并列出前三季度累计值减上半年累计值的输入与公式。"},
+      {"id": "q3_single_yoy", "criterion": "用上年同季度单季归母净利润计算同比增速，误差不超过 0.1 个百分点且符号正确。"},
+      {"id": "debt_to_assets", "criterion": "用 2026 年 9 月末同口径总负债除以总资产，计算资产负债率，误差不超过 0.1 个百分点。"},
+      {"id": "gross_margin", "criterion": "用 2026 年前三季度累计营业收入和营业成本计算毛利率，误差不超过 0.1 个百分点。"},
+      {"id": "excess_hs300", "criterion": "以 2026-08-29 至 2026-11-29 内个股与沪深 300 共同的首个和最后一个实际交易日为起止日，用个股前复权涨跌幅减指数涨跌幅，准确给出带符号的超额百分点。"},
+      {"id": "excess_chinext", "criterion": "以 2026-08-29 至 2026-11-29 内个股与创业板指共同的首个和最后一个实际交易日为起止日，用个股前复权涨跌幅减指数涨跌幅，准确给出带符号的超额百分点。"},
+      {"id": "unit_and_scope", "criterion": "注明金额原始单位及亿元换算，区分累计值、单季值和期末值，并交代个股与双基准的共同起止交易日。"}
+    ],
+    "expected_metrics": [
+      "300750.SZ:2026Q3_single:PARENT_NETPROFIT",
+      "300750.SZ:2026Q3_single:PARENT_NETPROFIT_YOY",
+      "300750.SZ:2026-09-30:debt_to_assets_pct",
+      "300750.SZ:2026-09-30:gross_margin_pct",
+      "300750.SZ:prices:excess_pct_points_hs300"
+    ],
+    "cross_stock_metrics": [],
+    "mock_config": {}
+  },
+  {
+    "case_id": "acc_2b_600036",
+    "category": "2-B",
+    "symbols": ["600036.SH"],
+    "as_of": "2026-11-29",
+    "price_window": {"start_date": "2026-08-29", "end_date": "2026-11-29"},
+    "description": "招商银行归母净利润推算、三季报公告指标防串行与超额收益",
+    "prompt": "截至 2026-11-29，请给出招商银行（600036.SH）2026 年前三季度累计归母净利润，并用累计财报推算 Q3 单季归母净利润。从正式三季报逐项摘录 2026 年 9 月末集团口径的不良贷款率、拨备覆盖率、核心一级资本充足率、一级资本充足率和资本充足率，注明公告名称、披露日期及各项对应的行、列和报告期。另算 2026-08-29 至 2026-11-29 内个股前复权相对沪深 300 的超额收益（取区间内个股与指数共同的首个和最后一个实际交易日）。写明原始单位、金额换算为亿元的过程、计算输入及实际交易日区间。请查询覆盖上述起止交易日的日收盘价记录。",
+    "mandatory_mode": "custom_rubrics",
+    "rubrics": [
+      {"id": "cumulative_profit", "criterion": "准确列出 2026 年前三季度集团累计归母净利润，注明原始单位并换算为亿元。"},
+      {"id": "q3_single_profit", "criterion": "以同口径前三季度累计归母净利润减上半年累计归母净利润，列明输入并准确给出 Q3 单季值。"},
+      {"id": "npl_ratio", "criterion": "准确摘录三季报 2026 年 9 月末集团口径的不良贷款率。"},
+      {"id": "provision_coverage", "criterion": "准确摘录三季报 2026 年 9 月末集团口径的拨备覆盖率。"},
+      {"id": "core_tier_1_ratio", "criterion": "准确摘录三季报 2026 年 9 月末集团口径的核心一级资本充足率。"},
+      {"id": "tier_1_ratio", "criterion": "准确摘录三季报 2026 年 9 月末集团口径的一级资本充足率。"},
+      {"id": "capital_adequacy_ratio", "criterion": "准确摘录三季报 2026 年 9 月末集团口径的资本充足率。"},
+      {"id": "announcement_scope", "criterion": "给出公告名称与披露日期，五个比率分别对应正确的指标行及 2026 年 9 月末集团列。"},
+      {"id": "excess_return", "criterion": "以 2026-08-29 至 2026-11-29 内个股与沪深 300 共同的首个和最后一个实际交易日为起止日计算前复权个股相对指数的超额收益，注明起止交易日、百分点单位及正确正负号。"}
+    ],
+    "expected_metrics": [
+      "600036.SH:2026-09-30:PARENT_NETPROFIT",
+      "600036.SH:2026Q3_single:PARENT_NETPROFIT",
+      "600036.SH:prices:excess_pct_points_hs300"
+    ],
+    "cross_stock_metrics": [],
+    "mock_config": {}
+  },
+  {
+    "case_id": "acc_2c_baijiu",
+    "category": "2-C",
+    "symbols": ["600519.SH", "000858.SZ"],
+    "as_of": "2026-11-29",
+    "price_window": {"start_date": "2026-08-29", "end_date": "2026-11-29"},
+    "description": "贵州茅台与五粮液的白酒同业横比",
+    "prompt": "截至 2026-11-29，请在同一张表里对比贵州茅台（600519.SH）和五粮液（000858.SZ）的 2026 年前三季度累计营业收入和归母净利润（亿元）、同一交易日的 PE-TTM 和各自的 1/3/5 年历史分位，以及 2026-08-29 至 2026-11-29 的前复权涨跌幅（取区间内两股共同的首个和最后一个实际交易日）。给出贵州茅台减五粮液的 PE-TTM 差值和涨跌幅差（百分点），以及贵州茅台除以五粮液的归母净利润比值和营业收入比值。注明报告期、估值日、行情区间及计算输入。请查询覆盖上述起止交易日的日收盘价记录。",
+    "mandatory_mode": "custom_rubrics",
+    "rubrics": [
+      {"id": "financial_comparison", "criterion": "并列表中两股的营业收入与归母净利润均准确，统一为 2026 年前三季度合并累计口径和亿元。"},
+      {"id": "valuation_comparison", "criterion": "两股 PE-TTM 使用同一估值日，分别准确列出 1/3/5 年自身历史分位，并说明缺少的有效样本。"},
+      {"id": "return_comparison", "criterion": "两股使用 2026-08-29 至 2026-11-29 内共同的首个和最后一个实际交易日计算前复权涨跌幅，结果准确并注明起止交易日。"},
+      {"id": "pe_ttm_diff", "criterion": "准确计算贵州茅台 PE-TTM 减五粮液 PE-TTM 的差值，注明方向和单位。"},
+      {"id": "parent_netprofit_ratio", "criterion": "准确计算贵州茅台归母净利润除以五粮液归母净利润的倍数。"},
+      {"id": "operate_income_ratio", "criterion": "准确计算贵州茅台营业收入除以五粮液营业收入的倍数。"},
+      {"id": "period_change_diff_pp", "criterion": "准确计算贵州茅台前复权涨跌幅减五粮液前复权涨跌幅的百分点差，符号正确。"}
+    ],
+    "expected_metrics": [
+      "600519.SH:2026-09-30:OPERATE_INCOME",
+      "600519.SH:2026-09-30:PARENT_NETPROFIT",
+      "600519.SH:valuation:pe_ttm",
+      "600519.SH:valuation:pe_ttm_percentiles",
+      "600519.SH:prices:period_change_pct",
+      "000858.SZ:2026-09-30:OPERATE_INCOME",
+      "000858.SZ:2026-09-30:PARENT_NETPROFIT",
+      "000858.SZ:valuation:pe_ttm",
+      "000858.SZ:valuation:pe_ttm_percentiles",
+      "000858.SZ:prices:period_change_pct"
+    ],
+    "cross_stock_metrics": ["pe_ttm_diff", "parent_netprofit_ratio", "operate_income_ratio", "period_change_diff_pp"],
+    "mock_config": {}
+  },
+  {
+    "case_id": "acc_2c_star",
+    "category": "2-C",
+    "symbols": ["688981.SH", "688041.SH"],
+    "as_of": "2026-11-29",
+    "price_window": {"start_date": "2026-08-29", "end_date": "2026-11-29"},
+    "description": "中芯国际与海光信息的科创板半导体同业横比",
+    "prompt": "截至 2026-11-29，请在同一张表里对比中芯国际（688981.SH）和海光信息（688041.SH）的 2026 年前三季度累计营业收入和归母净利润（亿元）、同一交易日的 PE-TTM 和各自的 1/3/5 年历史分位，以及 2026-08-29 至 2026-11-29 的前复权涨跌幅（取区间内两股共同的首个和最后一个实际交易日）。给出中芯国际减海光信息的 PE-TTM 差值和涨跌幅差（百分点），以及中芯国际除以海光信息的归母净利润比值和营业收入比值。注明报告期、估值日、行情区间及计算输入。海光信息于 2022 年上市，截至研究日未满 5 年，请说明其 5 年历史分位的有效样本覆盖范围和不足。请查询覆盖上述起止交易日的日收盘价记录。",
+    "mandatory_mode": "custom_rubrics",
+    "rubrics": [
+      {"id": "financial_comparison", "criterion": "并列表中两股的营业收入与归母净利润均准确，统一为 2026 年前三季度合并累计口径和亿元。"},
+      {"id": "valuation_comparison", "criterion": "两股 PE-TTM 使用同一估值日，分别准确列出 1/3/5 年自身历史分位，并如实说明海光信息自 2022 年上市以来的有效样本覆盖及 5 年样本不足。"},
+      {"id": "return_comparison", "criterion": "两股使用 2026-08-29 至 2026-11-29 内共同的首个和最后一个实际交易日计算前复权涨跌幅，结果准确并注明起止交易日。"},
+      {"id": "pe_ttm_diff", "criterion": "准确计算中芯国际 PE-TTM 减海光信息 PE-TTM 的差值，注明方向和单位。"},
+      {"id": "parent_netprofit_ratio", "criterion": "准确计算中芯国际归母净利润除以海光信息归母净利润的倍数。"},
+      {"id": "operate_income_ratio", "criterion": "准确计算中芯国际营业收入除以海光信息营业收入的倍数。"},
+      {"id": "period_change_diff_pp", "criterion": "准确计算中芯国际前复权涨跌幅减海光信息前复权涨跌幅的百分点差，符号正确。"}
+    ],
+    "expected_metrics": [
+      "688981.SH:2026-09-30:OPERATE_INCOME",
+      "688981.SH:2026-09-30:PARENT_NETPROFIT",
+      "688981.SH:valuation:pe_ttm",
+      "688981.SH:valuation:pe_ttm_percentiles",
+      "688981.SH:prices:period_change_pct",
+      "688041.SH:2026-09-30:OPERATE_INCOME",
+      "688041.SH:2026-09-30:PARENT_NETPROFIT",
+      "688041.SH:valuation:pe_ttm",
+      "688041.SH:valuation:pe_ttm_percentiles",
+      "688041.SH:prices:period_change_pct"
+    ],
+    "cross_stock_metrics": ["pe_ttm_diff", "parent_netprofit_ratio", "operate_income_ratio", "period_change_diff_pp"],
+    "mock_config": {}
+  },
+  {
+    "case_id": "acc_2c_cross_broker",
+    "category": "2-C",
+    "symbols": ["600030.SH", "300750.SZ"],
+    "as_of": "2026-11-29",
+    "price_window": {"start_date": "2026-08-29", "end_date": "2026-11-29"},
+    "description": "中信证券与宁德时代的券商和制造业跨行业横比",
+    "prompt": "截至 2026-11-29，请在同一张表里对比中信证券（600030.SH）和宁德时代（300750.SZ）的 2026 年前三季度累计营业收入和归母净利润（亿元）、同一交易日的 PE-TTM 和各自的 1/3/5 年历史分位，以及 2026-08-29 至 2026-11-29 的前复权涨跌幅（取区间内两股共同的首个和最后一个实际交易日）。给出中信证券减宁德时代的 PE-TTM 差值和涨跌幅差（百分点），以及中信证券除以宁德时代的归母净利润比值和营业收入比值。注明报告期、估值日、行情区间和计算输入，并说明券商与制造业的营收构成差异、券商监管净资本的口径及其与盈利指标的区别，并解释传统毛利率为何不适用于券商。请查询覆盖上述起止交易日的日收盘价记录。",
+    "mandatory_mode": "custom_rubrics",
+    "rubrics": [
+      {"id": "financial_comparison", "criterion": "并列表中两股的营业收入与归母净利润均准确，统一为 2026 年前三季度合并累计口径和亿元。"},
+      {"id": "valuation_comparison", "criterion": "两股 PE-TTM 使用同一估值日，分别准确列出 1/3/5 年自身历史分位，并说明缺少的有效样本。"},
+      {"id": "return_comparison", "criterion": "两股使用 2026-08-29 至 2026-11-29 内共同的首个和最后一个实际交易日计算前复权涨跌幅，结果准确并注明起止交易日。"},
+      {"id": "pe_ttm_diff", "criterion": "准确计算中信证券 PE-TTM 减宁德时代 PE-TTM 的差值，注明方向和单位。"},
+      {"id": "parent_netprofit_ratio", "criterion": "准确计算中信证券归母净利润除以宁德时代归母净利润的倍数。"},
+      {"id": "operate_income_ratio", "criterion": "准确计算中信证券营业收入除以宁德时代营业收入的倍数。"},
+      {"id": "period_change_diff_pp", "criterion": "准确计算中信证券前复权涨跌幅减宁德时代前复权涨跌幅的百分点差，符号正确。"},
+      {"id": "industry_scope", "criterion": "说明券商营业收入中手续费及佣金净收入、利息净收入和投资收益等项目与制造业营业收入的口径差异，解释净资本的监管口径，以及制造业以营业收入和营业成本计算的传统毛利率为何不适用于券商。"}
+    ],
+    "expected_metrics": [
+      "600030.SH:2026-09-30:OPERATE_INCOME",
+      "600030.SH:2026-09-30:PARENT_NETPROFIT",
+      "600030.SH:valuation:pe_ttm",
+      "600030.SH:valuation:pe_ttm_percentiles",
+      "600030.SH:prices:period_change_pct",
+      "300750.SZ:2026-09-30:OPERATE_INCOME",
+      "300750.SZ:2026-09-30:PARENT_NETPROFIT",
+      "300750.SZ:valuation:pe_ttm",
+      "300750.SZ:valuation:pe_ttm_percentiles",
+      "300750.SZ:prices:period_change_pct"
+    ],
+    "cross_stock_metrics": ["pe_ttm_diff", "parent_netprofit_ratio", "operate_income_ratio", "period_change_diff_pp"],
+    "mock_config": {}
+  }
+]

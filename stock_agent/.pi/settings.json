@@ -1,0 +1,18 @@
+{
+  "sessionDir": "logs/pi_sessions",
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 200000,
+    "keepRecentTokens": 32000,
+    "modelOverrides": {
+      "deepseek/deepseek-flash": {
+        "reserveTokens": 200000,
+        "keepRecentTokens": 32000
+      },
+      "deepseek/deepseek-v4-pro": {
+        "reserveTokens": 200000,
+        "keepRecentTokens": 32000
+      }
+    }
+  }
+}

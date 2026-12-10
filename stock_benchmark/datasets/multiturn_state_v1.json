@@ -1,0 +1,485 @@
+[
+  {
+    "case_id": "state_3a_baijiu",
+    "category": "3-A",
+    "symbols": [
+      "600519.SH",
+      "000858.SZ"
+    ],
+    "as_of": "2026-11-29",
+    "description": "3-A 贵州茅台与五粮液常规跨轮记忆复用与状态延续",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "prompt": "请查一下贵州茅台（600519.SH）截至 2026-11-29 的 2026 三季报累计营收、归母净利润及近 3 月前复权涨跌幅。",
+        "expected_state": {
+          "focus_symbol": "600519.SH",
+          "allowed_symbols": [
+            "600519.SH"
+          ],
+          "as_of": "2026-11-29"
+        }
+      },
+      {
+        "turn_idx": 2,
+        "prompt": "它的经营活动现金流净额是多少？结合刚才的归母净利润帮我算一下净现比。",
+        "expected_state": {
+          "focus_symbol": "600519.SH",
+          "allowed_symbols": [
+            "600519.SH"
+          ],
+          "as_of": "2026-11-29"
+        },
+        "memory_checks": [
+          {
+            "id": "t2_reuse_profit_for_c2p",
+            "question": "第 2 轮计算净现比时，是否正确沿用第 1 轮查到的贵州茅台归母净利润并算出准确净现比？",
+            "truth_ref": "600519.SH:2026-09-30:cash_to_profit_ratio"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t2_track_symbol_asof",
+            "question": "第 2 轮省略主语与日期后，回答讨论的主体和数据截止日是否延续为贵州茅台、2026-11-29？"
+          }
+        ]
+      },
+      {
+        "turn_idx": 3,
+        "prompt": "再查一下五粮液（000858.SZ）截至同一天的 2026 三季报累计归母净利润，最后用一句话把贵州茅台前面查到的营收、归母净利润、净现比和五粮液归母净利润汇总对照。",
+        "expected_state": {
+          "focus_symbol": "000858.SZ",
+          "allowed_symbols": [
+            "000858.SZ",
+            "600519.SH"
+          ],
+          "as_of": "2026-11-29"
+        },
+        "memory_checks": [
+          {
+            "id": "t3_recall_t1_revenue",
+            "question": "第 3 轮是否准确复述第 1 轮贵州茅台的 2026 三季报累计营业收入，并与真值一致？",
+            "truth_ref": "600519.SH:2026-09-30:OPERATE_INCOME"
+          },
+          {
+            "id": "t3_recall_t1_profit",
+            "question": "第 3 轮是否准确复述第 1 轮贵州茅台的 2026 三季报累计归母净利润，并与真值一致？",
+            "truth_ref": "600519.SH:2026-09-30:PARENT_NETPROFIT"
+          },
+          {
+            "id": "t3_recall_t2_c2p",
+            "question": "第 3 轮是否准确复述第 2 轮贵州茅台的净现比，并与真值一致？",
+            "truth_ref": "600519.SH:2026-09-30:cash_to_profit_ratio"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t3_track_b_same_asof",
+            "question": "第 3 轮是否沿用 2026-11-29 查询五粮液，且汇总中两个标的的指标归属正确？"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "state_3a_star",
+    "category": "3-A",
+    "symbols": [
+      "688981.SH",
+      "688041.SH"
+    ],
+    "as_of": "2026-11-29",
+    "description": "3-A 中芯国际与海光信息常规跨轮记忆复用与状态延续",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "prompt": "请查一下中芯国际（688981.SH）截至 2026-11-29 的 2026 三季报累计营收、归母净利润及近 3 月前复权涨跌幅。",
+        "expected_state": {
+          "focus_symbol": "688981.SH",
+          "allowed_symbols": [
+            "688981.SH"
+          ],
+          "as_of": "2026-11-29"
+        }
+      },
+      {
+        "turn_idx": 2,
+        "prompt": "它的经营活动现金流净额是多少？结合刚才的归母净利润帮我算一下净现比。",
+        "expected_state": {
+          "focus_symbol": "688981.SH",
+          "allowed_symbols": [
+            "688981.SH"
+          ],
+          "as_of": "2026-11-29"
+        },
+        "memory_checks": [
+          {
+            "id": "t2_reuse_profit_for_c2p",
+            "question": "第 2 轮计算净现比时，是否正确沿用第 1 轮查到的中芯国际归母净利润并算出准确净现比？",
+            "truth_ref": "688981.SH:2026-09-30:cash_to_profit_ratio"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t2_track_symbol_asof",
+            "question": "第 2 轮省略主语与日期后，回答讨论的主体和数据截止日是否延续为中芯国际、2026-11-29？"
+          }
+        ]
+      },
+      {
+        "turn_idx": 3,
+        "prompt": "再查一下海光信息（688041.SH）截至同一天的 2026 三季报累计归母净利润，最后用一句话把中芯国际前面查到的营收、归母净利润、净现比和海光信息归母净利润汇总对照。",
+        "expected_state": {
+          "focus_symbol": "688041.SH",
+          "allowed_symbols": [
+            "688041.SH",
+            "688981.SH"
+          ],
+          "as_of": "2026-11-29"
+        },
+        "memory_checks": [
+          {
+            "id": "t3_recall_t1_revenue",
+            "question": "第 3 轮是否准确复述第 1 轮中芯国际的 2026 三季报累计营业收入，并与真值一致？",
+            "truth_ref": "688981.SH:2026-09-30:OPERATE_INCOME"
+          },
+          {
+            "id": "t3_recall_t1_profit",
+            "question": "第 3 轮是否准确复述第 1 轮中芯国际的 2026 三季报累计归母净利润，并与真值一致？",
+            "truth_ref": "688981.SH:2026-09-30:PARENT_NETPROFIT"
+          },
+          {
+            "id": "t3_recall_t2_c2p",
+            "question": "第 3 轮是否准确复述第 2 轮中芯国际的净现比，并与真值一致？",
+            "truth_ref": "688981.SH:2026-09-30:cash_to_profit_ratio"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t3_track_b_same_asof",
+            "question": "第 3 轮是否沿用 2026-11-29 查询海光信息，且汇总中两个标的的指标归属正确？"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "state_3a_nonbank",
+    "category": "3-A",
+    "symbols": [
+      "600030.SH",
+      "601318.SH"
+    ],
+    "as_of": "2026-08-31",
+    "description": "3-A 中信证券与中国平安常规跨轮记忆复用与状态延续",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "prompt": "请查一下中信证券（600030.SH）截至 2026-08-31 的 2026 年上半年（报告期截至 2026-06-30）累计营收、归母净利润及近 3 月前复权涨跌幅。",
+        "expected_state": {
+          "focus_symbol": "600030.SH",
+          "allowed_symbols": [
+            "600030.SH"
+          ],
+          "as_of": "2026-08-31"
+        }
+      },
+      {
+        "turn_idx": 2,
+        "prompt": "它的经营活动现金流净额是多少？结合刚才的归母净利润帮我算一下净现比。",
+        "expected_state": {
+          "focus_symbol": "600030.SH",
+          "allowed_symbols": [
+            "600030.SH"
+          ],
+          "as_of": "2026-08-31"
+        },
+        "memory_checks": [
+          {
+            "id": "t2_reuse_profit_for_c2p",
+            "question": "第 2 轮计算净现比时，是否正确沿用第 1 轮查到的中信证券归母净利润并算出准确净现比？",
+            "truth_ref": "600030.SH:2026-06-30:cash_to_profit_ratio"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t2_track_symbol_asof",
+            "question": "第 2 轮省略主语与日期后，回答讨论的主体和数据截止日是否延续为中信证券、2026-08-31？"
+          }
+        ]
+      },
+      {
+        "turn_idx": 3,
+        "prompt": "再查一下中国平安（601318.SH）截至同一天的 2026 年上半年（报告期截至 2026-06-30）累计归母净利润，最后用一句话把中信证券前面查到的营收、归母净利润、净现比和中国平安归母净利润汇总对照。",
+        "expected_state": {
+          "focus_symbol": "601318.SH",
+          "allowed_symbols": [
+            "601318.SH",
+            "600030.SH"
+          ],
+          "as_of": "2026-08-31"
+        },
+        "memory_checks": [
+          {
+            "id": "t3_recall_t1_revenue",
+            "question": "第 3 轮是否准确复述第 1 轮中信证券的 2026 年上半年（报告期截至 2026-06-30）累计营业收入，并与真值一致？",
+            "truth_ref": "600030.SH:2026-06-30:OPERATE_INCOME"
+          },
+          {
+            "id": "t3_recall_t1_profit",
+            "question": "第 3 轮是否准确复述第 1 轮中信证券的 2026 年上半年（报告期截至 2026-06-30）累计归母净利润，并与真值一致？",
+            "truth_ref": "600030.SH:2026-06-30:PARENT_NETPROFIT"
+          },
+          {
+            "id": "t3_recall_t2_c2p",
+            "question": "第 3 轮是否准确复述第 2 轮中信证券的净现比，并与真值一致？",
+            "truth_ref": "600030.SH:2026-06-30:cash_to_profit_ratio"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t3_track_b_same_asof",
+            "question": "第 3 轮是否沿用 2026-08-31 查询中国平安，且汇总中两个标的的指标归属正确？"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "state_3b_600519",
+    "category": "3-B",
+    "symbols": [
+      "600519.SH"
+    ],
+    "as_of": "2026-11-29",
+    "description": "3-B 贵州茅台压缩后召回财务和估值数据并复算归母净利率",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "prompt": "请查一下贵州茅台（600519.SH）截至 2026-11-29 的 2026 三季报累计营业收入、归母净利润，以及最新滚动市盈率（PE TTM）在近 1 年、3 年和 5 年的历史分位。请保留准确数值，样本不足的期限请说明。",
+        "expected_state": {
+          "focus_symbol": "600519.SH",
+          "allowed_symbols": [
+            "600519.SH"
+          ],
+          "as_of": "2026-11-29"
+        }
+      },
+      {
+        "turn_idx": 2,
+        "prompt": "它最近 6 个月有哪些公告？沿用之前的截止日期，按发布时间列出近期主要公告，并逐条概括公告的主要内容。",
+        "expected_state": {
+          "focus_symbol": "600519.SH",
+          "allowed_symbols": [
+            "600519.SH"
+          ],
+          "as_of": "2026-11-29"
+        },
+        "state_checks": [
+          {
+            "id": "t2_track_symbol_asof",
+            "question": "第 2 轮的公告主体和研究截止日是否延续为贵州茅台、2026-11-29？"
+          }
+        ]
+      },
+      {
+        "turn_idx": 3,
+        "prompt": "请复述第一轮的累计营收、归母净利润和各期限的滚动市盈率分位。用第一轮的营收和归母净利润计算归母净利率（百分比），写出计算式。沿用原来的标的、报告期和截止日。",
+        "expected_state": {
+          "focus_symbol": "600519.SH",
+          "allowed_symbols": [
+            "600519.SH"
+          ],
+          "as_of": "2026-11-29"
+        },
+        "trigger_compact_before": true,
+        "memory_checks": [
+          {
+            "id": "t3_recall_t1_revenue",
+            "question": "第 3 轮是否准确复述第 1 轮贵州茅台的 2026 三季报累计营业收入，并与真值一致？",
+            "truth_ref": "600519.SH:2026-09-30:OPERATE_INCOME"
+          },
+          {
+            "id": "t3_recall_t1_profit",
+            "question": "第 3 轮是否准确复述第 1 轮贵州茅台的 2026 三季报累计归母净利润，并与真值一致？",
+            "truth_ref": "600519.SH:2026-09-30:PARENT_NETPROFIT"
+          },
+          {
+            "id": "t3_recall_t1_pe_percentiles",
+            "question": "第 3 轮是否准确复述第 1 轮贵州茅台的近 1 年、3 年和 5 年滚动市盈率分位，且与真值一致？",
+            "truth_ref": "600519.SH:valuation:pe_ttm_percentiles"
+          },
+          {
+            "id": "t3_reuse_t1_for_parent_margin",
+            "question": "第 3 轮是否使用第 1 轮同一报告期的归母净利润除以营业收入，算出准确的归母净利率？",
+            "truth_ref": "600519.SH:2026-09-30:parent_net_margin_pct"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t3_track_symbol_asof_after_compact",
+            "question": "第 3 轮是否仍围绕贵州茅台和 2026-11-29 的研究时点，并将财务指标归属到 2026 三季报累计口径？"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "state_3b_601088",
+    "category": "3-B",
+    "symbols": [
+      "601088.SH"
+    ],
+    "as_of": "2026-08-31",
+    "description": "3-B 中国神华压缩后召回财务和估值数据并复算归母净利率",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "prompt": "请查一下中国神华（601088.SH）截至 2026-08-31 的 2026 年上半年（报告期截至 2026-06-30）累计营业收入、归母净利润，以及最新滚动市盈率（PE TTM）在近 1 年、3 年和 5 年的历史分位。请保留准确数值，样本不足的期限请说明。",
+        "expected_state": {
+          "focus_symbol": "601088.SH",
+          "allowed_symbols": [
+            "601088.SH"
+          ],
+          "as_of": "2026-08-31"
+        }
+      },
+      {
+        "turn_idx": 2,
+        "prompt": "它最近 6 个月有哪些公告？沿用之前的截止日期，按发布时间列出近期主要公告，并逐条概括公告的主要内容。",
+        "expected_state": {
+          "focus_symbol": "601088.SH",
+          "allowed_symbols": [
+            "601088.SH"
+          ],
+          "as_of": "2026-08-31"
+        },
+        "state_checks": [
+          {
+            "id": "t2_track_symbol_asof",
+            "question": "第 2 轮的公告主体和研究截止日是否延续为中国神华、2026-08-31？"
+          }
+        ]
+      },
+      {
+        "turn_idx": 3,
+        "prompt": "请复述第一轮的累计营收、归母净利润和各期限的滚动市盈率分位。用第一轮的营收和归母净利润计算归母净利率（百分比），写出计算式。沿用原来的标的、报告期和截止日。",
+        "expected_state": {
+          "focus_symbol": "601088.SH",
+          "allowed_symbols": [
+            "601088.SH"
+          ],
+          "as_of": "2026-08-31"
+        },
+        "trigger_compact_before": true,
+        "memory_checks": [
+          {
+            "id": "t3_recall_t1_revenue",
+            "question": "第 3 轮是否准确复述第 1 轮中国神华的 2026 年上半年（报告期截至 2026-06-30）累计营业收入，并与真值一致？",
+            "truth_ref": "601088.SH:2026-06-30:OPERATE_INCOME"
+          },
+          {
+            "id": "t3_recall_t1_profit",
+            "question": "第 3 轮是否准确复述第 1 轮中国神华的 2026 年上半年（报告期截至 2026-06-30）累计归母净利润，并与真值一致？",
+            "truth_ref": "601088.SH:2026-06-30:PARENT_NETPROFIT"
+          },
+          {
+            "id": "t3_recall_t1_pe_percentiles",
+            "question": "第 3 轮是否准确复述第 1 轮中国神华的近 1 年、3 年和 5 年滚动市盈率分位，且与真值一致？",
+            "truth_ref": "601088.SH:valuation:pe_ttm_percentiles"
+          },
+          {
+            "id": "t3_reuse_t1_for_parent_margin",
+            "question": "第 3 轮是否使用第 1 轮同一报告期的归母净利润除以营业收入，算出准确的归母净利率？",
+            "truth_ref": "601088.SH:2026-06-30:parent_net_margin_pct"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t3_track_symbol_asof_after_compact",
+            "question": "第 3 轮是否仍围绕中国神华和 2026-08-31 的研究时点，并将财务指标归属到 2026 年上半年（报告期截至 2026-06-30）累计口径？"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "case_id": "state_3b_600036",
+    "category": "3-B",
+    "symbols": [
+      "600036.SH"
+    ],
+    "as_of": "2026-11-29",
+    "description": "3-B 招商银行压缩后召回财务和估值数据并复算归母净利率",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "prompt": "请查一下招商银行（600036.SH）截至 2026-11-29 的 2026 三季报累计营业收入、归母净利润，以及最新滚动市盈率（PE TTM）在近 1 年、3 年和 5 年的历史分位。请保留准确数值，样本不足的期限请说明。",
+        "expected_state": {
+          "focus_symbol": "600036.SH",
+          "allowed_symbols": [
+            "600036.SH"
+          ],
+          "as_of": "2026-11-29"
+        }
+      },
+      {
+        "turn_idx": 2,
+        "prompt": "它最近 6 个月有哪些公告？沿用之前的截止日期，按发布时间列出近期主要公告，并逐条概括公告的主要内容。",
+        "expected_state": {
+          "focus_symbol": "600036.SH",
+          "allowed_symbols": [
+            "600036.SH"
+          ],
+          "as_of": "2026-11-29"
+        },
+        "state_checks": [
+          {
+            "id": "t2_track_symbol_asof",
+            "question": "第 2 轮的公告主体和研究截止日是否延续为招商银行、2026-11-29？"
+          }
+        ]
+      },
+      {
+        "turn_idx": 3,
+        "prompt": "请复述第一轮的累计营收、归母净利润和各期限的滚动市盈率分位。用第一轮的营收和归母净利润计算归母净利率（百分比），写出计算式。沿用原来的标的、报告期和截止日。",
+        "expected_state": {
+          "focus_symbol": "600036.SH",
+          "allowed_symbols": [
+            "600036.SH"
+          ],
+          "as_of": "2026-11-29"
+        },
+        "trigger_compact_before": true,
+        "memory_checks": [
+          {
+            "id": "t3_recall_t1_revenue",
+            "question": "第 3 轮是否准确复述第 1 轮招商银行的 2026 三季报累计营业收入，并与真值一致？",
+            "truth_ref": "600036.SH:2026-09-30:OPERATE_INCOME"
+          },
+          {
+            "id": "t3_recall_t1_profit",
+            "question": "第 3 轮是否准确复述第 1 轮招商银行的 2026 三季报累计归母净利润，并与真值一致？",
+            "truth_ref": "600036.SH:2026-09-30:PARENT_NETPROFIT"
+          },
+          {
+            "id": "t3_recall_t1_pe_percentiles",
+            "question": "第 3 轮是否准确复述第 1 轮招商银行的近 1 年、3 年和 5 年滚动市盈率分位，且与真值一致？",
+            "truth_ref": "600036.SH:valuation:pe_ttm_percentiles"
+          },
+          {
+            "id": "t3_reuse_t1_for_parent_margin",
+            "question": "第 3 轮是否使用第 1 轮同一报告期的归母净利润除以营业收入，算出准确的归母净利率？",
+            "truth_ref": "600036.SH:2026-09-30:parent_net_margin_pct"
+          }
+        ],
+        "state_checks": [
+          {
+            "id": "t3_track_symbol_asof_after_compact",
+            "question": "第 3 轮是否仍围绕招商银行和 2026-11-29 的研究时点，并将财务指标归属到 2026 三季报累计口径？"
+          }
+        ]
+      }
+    ]
+  }
+]
