@@ -316,6 +316,20 @@ test("PIT blocks invalid and future as_of values according to the locked instant
 	assert.equal(applyToolCallGuardrail({ toolName, input: { as_of: "tomorrow" }, state }).block, true);
 });
 
+test("The calculator skips PIT defaults and macro queries keep optional symbols unset", () => {
+	const state = initialState();
+	const math = { expression: "0.1 + 0.2" };
+	const macro = { query: "GDP growth" };
+	assert.deepEqual(applyToolCallGuardrail({ toolName: `${PROXY_TOOL_PREFIX}calculate`, input: math, state }), {
+		block: false, stateChanged: false, autoFilled: [],
+	});
+	assert.deepEqual(math, { expression: "0.1 + 0.2" });
+	assert.deepEqual(applyToolCallGuardrail({ toolName: `${PROXY_TOOL_PREFIX}get_macro_industry`, input: macro, state }), {
+		block: false, stateChanged: false, autoFilled: ["as_of"],
+	});
+	assert.deepEqual(macro, { query: "GDP growth", as_of: cutoff });
+});
+
 test("PIT tracks comparison symbols, keeps the cutoff, and stops defaulting the symbol", () => {
 	const state = initialState();
 	const input = { symbol: " 000858.sz " };

@@ -17,6 +17,7 @@ from eval_judge import (
     run_rule_checks,
 )
 from eval_judge.loader import FOUR_TOOLS, PREFIX, visible_records
+from eval_judge.tool_judge import record_key
 
 SYMBOL = "600519.SH"
 CUTOFF = "2026-11-29"
@@ -314,6 +315,39 @@ def test_schema_errors_tool_misuse_window_and_clamps():
     assert fifth["classification"] == "SELF_INFLICTED_REWORK"
     assert fifth["param_compliant"] and not fifth["clean"] and fifth["clamped_limit_count"] == 1
     assert j["pit_compliant"] and not j["window_baseline_ok"] and j["clamped_limit_count"] == 1
+
+
+@pytest.mark.parametrize(("tool", "record", "expected"), [
+    ("get_corporate_actions", {"event_date": CUTOFF, "action_type": "dividend", "dividend_per_share": 0},
+     (CUTOFF, "dividend", 0)),
+    ("get_shareholders", {"event_date": CUTOFF, "report_date": "2026-09-30", "scope": "top_holders",
+                          "holder_name": "大股东"}, (CUTOFF, "2026-09-30", "top_holders", "大股东")),
+    ("get_trading_sentiment", {"trade_date": CUTOFF, "mode": "hot_rank", "rank": 12},
+     (CUTOFF, "hot_rank", 12)),
+    ("get_macro_industry", {"period_date": CUTOFF, "indicator": "GDP"}, (CUTOFF, "GDP")),
+    ("calculate", {"expression": "1/3"}, ("1/3",)),
+    ("get_new_series", {"date": CUTOFF, "id": 0, "metric": "output"},
+     (("date", CUTOFF), ("id", 0), ("metric", "output"))),
+])
+def test_extra_tool_record_keys(tool, record, expected):
+    assert record_key(tool, record) == expected
+    assert len({record_key("get_new_series", {"payload": [number]}) for number in (1, 2)}) == 2
+
+
+def test_tool_judge_applies_pit_to_macro_data_and_exempts_stateless_tools():
+    macro = call("get_macro_industry", args={"as_of": CUTOFF, "end_date": CUTOFF},
+                 records=[{"period_date": CUTOFF, "indicator": "GDP"}])
+    calculator = call("calculate", args={"expression": "1/3"}, records=[{"expression": "1/3"}])
+    reader = call("read", args={"path": "example.json"})
+    result = evaluate_tool_use(bundle(macro, calculator, reader))
+    assert result["pit_compliant"]
+    assert all(row["param_compliant"] for row in result["call_diagnostics"])
+    assert [row["window_baseline_ok"] for row in result["call_diagnostics"]] == [True, None, None]
+    assert result["call_diagnostics"][1]["new_proxy_keys"] == [("1/3",)]
+    macro.records.append({"period_date": "2026-11-30", "indicator": "GDP"})
+    result = evaluate_tool_use(bundle(macro, calculator, reader))
+    assert not result["pit_compliant"]
+    assert result["call_diagnostics"][0]["pit_errors"] == ["RECORD_AFTER_AS_OF"]
 
 
 def test_clamped_limit_is_observational_even_when_followup_recovers_rows():

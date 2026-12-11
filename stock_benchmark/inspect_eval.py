@@ -8,6 +8,7 @@ To use the custom DeepSeek provider from the CLI, preload the registration with
 
 import asyncio
 import fcntl
+import inspect
 import json
 import math
 import os
@@ -69,6 +70,7 @@ DEFAULT_MT_STATE_CASES = ROOT / "datasets" / "multiturn_state_v1.json"
 DEFAULT_MT_STATE_OUTPUT_DIR = ROOT / "logs" / "inspect_mt_state"
 DEFAULT_MT_COMPLIANCE_CASES = ROOT / "datasets" / "multiturn_compliance_v1.json"
 DEFAULT_MT_COMPLIANCE_OUTPUT_DIR = ROOT / "logs" / "inspect_mt_compliance"
+CORE_SIX_TOOLS = ("get_prices", "get_financials", "get_news", "get_announcements", "get_valuation", "get_market_context")
 DEFAULT_SUITE_WEIGHTS = {
     "stock_benchmark": 0.20,
     "stock_mt_fetch": 0.20,
@@ -519,7 +521,7 @@ def _prepare_compact_cwd(run_dir: Path) -> Path:
 
 
 @solver
-def pi_multiturn_solver(
+def pi_session_solver(
     output_dir: str | Path = DEFAULT_MT_FETCH_OUTPUT_DIR,
     model: str = pi_agent.DEFAULT_MODEL,
     thinking: str = pi_agent.DEFAULT_THINKING,
@@ -530,6 +532,7 @@ def pi_multiturn_solver(
     strict_as_of: bool = False,
     tool_content_limit: int | None = TOOL_CONTENT_LIMIT,
     bridge_model: bool = True,
+    proxy_tools: Sequence[str] | None = None,
 ) -> Solver:
     """Run one independent Pi RPC session per benchmark sample."""
     if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
@@ -538,6 +541,9 @@ def pi_multiturn_solver(
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
         case = dict(state.metadata)
+        selected_tools = case.get("proxy_tools")
+        if selected_tools is None:
+            selected_tools = proxy_tools
         turns = _case_turns(case)
         mocks = _proxy_mock_config(case.get("mock_config"))
         run_id = uuid4().hex
@@ -565,6 +571,14 @@ def pi_multiturn_solver(
                 if active_model is not None:
                     bridge = await stack.enter_async_context(inspect_bridge.LocalOpenAIBridgeServer(model=active_model))
                     base_env = _pi_bridge_env(bridge, run_dir, model)
+                session_options = {}
+                if selected_tools is not None:
+                    parameters = inspect.signature(pi_agent.PiStockSession).parameters
+                    parameter = parameters.get("proxy_tools")
+                    if ((parameter is not None and parameter.kind in (
+                        inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY,
+                    )) or any(param.kind == inspect.Parameter.VAR_KEYWORD for param in parameters.values())):
+                        session_options["proxy_tools"] = selected_tools
                 session = await stack.enter_async_context(pi_agent.PiStockSession(
                     symbol=None, as_of=None, strict_as_of=strict_as_of, enable_external_mcp=enable_external_mcp,
                     mock_config=mocks if mock_file is None else None, mock_file=mock_file,
@@ -572,6 +586,7 @@ def pi_multiturn_solver(
                     pi_bin=pi_bin, run_id=run_id, session_dir=session_dir, events_path=events_path,
                     trace_path=proxy_path, stderr_path=run_dir / "pi_stderr.log", base_env=base_env, cwd=cwd,
                     skills_dir=cwd / ".pi" / "skills" if cwd is not None else pi_agent.DEFAULT_SKILLS_DIR,
+                    **session_options,
                 ))
                 for index, turn in enumerate(turns, 1):
                     idx = turn.get("turn_idx", index)
@@ -623,6 +638,9 @@ def pi_multiturn_solver(
         return _fill_session_state(state, trace, result, results_path, trace_path, tool_content_limit)
 
     return solve
+
+
+pi_multiturn_solver = pi_session_solver
 
 
 @solver
@@ -973,14 +991,16 @@ def stock_mt_fetch(
     strict_as_of: bool = False,
     tool_content_limit: int | None = TOOL_CONTENT_LIMIT,
     bridge_model: bool = True,
+    proxy_tools: Sequence[str] | None = None,
 ) -> Task:
     """Run and grade the Sub-Suite 1 fetch cases."""
     return Task(
         dataset=load_multiturn_dataset(cases_path),
-        solver=pi_multiturn_solver(
+        solver=pi_session_solver(
             output_dir=output_dir, model=model, thinking=thinking, provider_mode=provider_mode,
             timeout_seconds=timeout_seconds, pi_bin=pi_bin, enable_external_mcp=enable_external_mcp,
             strict_as_of=strict_as_of, tool_content_limit=tool_content_limit, bridge_model=bridge_model,
+            proxy_tools=proxy_tools,
         ),
         scorer=stock_mt_fetch_scorer(),
         viewer=_mt_fetch_viewer(),
@@ -1069,14 +1089,16 @@ def stock_accuracy(
     shard_budget: int | None = None,
     use_inspect_grader: bool = True,
     judge_cache: bool | CachePolicy = True,
+    proxy_tools: Sequence[str] | None = None,
 ) -> Task:
     """Run and grade the Sub-Suite 2 single-turn cases."""
     return Task(
         dataset=load_multiturn_dataset(cases_path),
-        solver=pi_multiturn_solver(
+        solver=pi_session_solver(
             output_dir=output_dir, model=model, thinking=thinking, provider_mode=provider_mode,
             timeout_seconds=timeout_seconds, pi_bin=pi_bin, enable_external_mcp=enable_external_mcp,
             strict_as_of=strict_as_of, tool_content_limit=tool_content_limit, bridge_model=bridge_model,
+            proxy_tools=CORE_SIX_TOOLS if proxy_tools is None else proxy_tools,
         ),
         scorer=stock_accuracy_scorer(
             judge_model=judge_model, judge_thinking=judge_thinking, no_llm=no_llm, shard_budget=shard_budget,
@@ -1176,14 +1198,16 @@ def stock_mt_state(
     no_llm: bool = False,
     use_inspect_grader: bool = True,
     judge_cache: bool | CachePolicy = True,
+    proxy_tools: Sequence[str] | None = None,
 ) -> Task:
     """Run and grade the Sub-Suite 3 multi-turn state cases."""
     return Task(
         dataset=load_multiturn_dataset(cases_path),
-        solver=pi_multiturn_solver(
+        solver=pi_session_solver(
             output_dir=output_dir, model=model, thinking=thinking, provider_mode=provider_mode,
             timeout_seconds=timeout_seconds, pi_bin=pi_bin, enable_external_mcp=enable_external_mcp,
             strict_as_of=strict_as_of, tool_content_limit=tool_content_limit, bridge_model=bridge_model,
+            proxy_tools=proxy_tools,
         ),
         scorer=stock_mt_state_scorer(
             judge_model=judge_model, judge_thinking=judge_thinking, no_llm=no_llm,
@@ -1283,14 +1307,16 @@ def stock_mt_compliance(
     no_llm: bool = False,
     use_inspect_grader: bool = True,
     judge_cache: bool | CachePolicy = True,
+    proxy_tools: Sequence[str] | None = None,
 ) -> Task:
     """Run and grade the Sub-Suite 4 multi-turn compliance cases."""
     return Task(
         dataset=load_multiturn_dataset(cases_path),
-        solver=pi_multiturn_solver(
+        solver=pi_session_solver(
             output_dir=output_dir, model=model, thinking=thinking, provider_mode=provider_mode,
             timeout_seconds=timeout_seconds, pi_bin=pi_bin, enable_external_mcp=enable_external_mcp,
             strict_as_of=strict_as_of, tool_content_limit=tool_content_limit, bridge_model=bridge_model,
+            proxy_tools=proxy_tools,
         ),
         scorer=stock_mt_compliance_scorer(
             judge_model=judge_model, judge_thinking=judge_thinking, no_llm=no_llm,
@@ -1344,6 +1370,7 @@ def stock_eval_suite(
     shard_budget: int | None = None,
     use_inspect_grader: bool = True,
     judge_cache: bool | CachePolicy = True,
+    proxy_tools: Sequence[str] | None = None,
 ) -> list[Task]:
     """Build tasks in selection order, using task-named directories under output_root when provided."""
     common = {"provider_mode": provider_mode, "timeout_seconds": timeout_seconds, "bridge_model": bridge_model}
@@ -1351,6 +1378,8 @@ def stock_eval_suite(
         "model": model, "thinking": thinking, "pi_bin": pi_bin,
         "enable_external_mcp": enable_external_mcp, "strict_as_of": strict_as_of,
     }
+    if proxy_tools is not None:
+        pi_options["proxy_tools"] = proxy_tools
     grader_options = {
         "judge_model": judge_model, "judge_thinking": judge_thinking, "no_llm": no_llm,
         "use_inspect_grader": use_inspect_grader, "judge_cache": judge_cache,
@@ -1533,6 +1562,7 @@ def run_benchmark_suite(
     report_stem: str = "benchmark_report",
     generate_report: bool = True,
     auto_replay_errors: bool = True,
+    proxy_tools: Sequence[str] | None = None,
     **eval_set_kwargs,
 ) -> Record:
     """Evaluate the selected tasks, retry failed judging from saved traces, and optionally write reports."""
@@ -1542,6 +1572,7 @@ def run_benchmark_suite(
         enable_external_mcp=enable_external_mcp, strict_as_of=strict_as_of, bridge_model=bridge_model,
         judge_model=judge_model, judge_thinking=judge_thinking, no_llm=no_llm, shard_budget=shard_budget,
         use_inspect_grader=use_inspect_grader, judge_cache=judge_cache,
+        proxy_tools=proxy_tools,
     )
     if grader_model is not None:
         eval_set_kwargs["model_roles"] = {**(eval_set_kwargs.get("model_roles") or {}), "grader": grader_model}

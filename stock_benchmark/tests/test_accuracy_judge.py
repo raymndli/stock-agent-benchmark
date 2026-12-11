@@ -6,7 +6,9 @@ from inspect import signature
 import pytest
 
 from eval_runner import compact
-from eval_judge import SessionCallRecord, SessionTrace, SessionTurnRecord, evaluate_accuracy_case
+from eval_judge import (
+    SessionCallRecord, SessionTrace, SessionTurnRecord, build_multi_symbol_fact_table, evaluate_accuracy_case,
+)
 from eval_judge.llm_judge import run_llm_judge
 
 A, B = "600519.SH", "000858.SZ"
@@ -69,6 +71,21 @@ def _completion(edit=None):
 
 def _judge(trace, case=None, *, edit=None, **options):
     return asyncio.run(evaluate_accuracy_case(trace, case or _case(), completion_fn=_completion(edit), **options))
+
+
+def test_custom_accuracy_review_preserves_shared_extra_evidence_once_in_the_fact_table():
+    row = {"period_date": AS_OF, "indicator": "铜价", "symbol": "CU", "value": 77}
+    trace = _trace("铜价收盘77元。", dual=True)
+    trace.turns[0].calls.append(_call(5, None, "get_macro_industry", [row], query="铜价"))
+    facts = build_multi_symbol_fact_table(trace, [A, B])
+    shared = {"get_macro_industry": [{"call_idx": 5, "records": [row], "summary": None}]}
+    assert facts["extra_tools_gt"] == shared
+
+    def check(request, response):
+        assert all(stock["extra_tools_gt"] == shared for stock in request["by_symbol"].values())
+
+    result = _judge(trace, _case(category="2-C"), edit=check)
+    assert result["pit_compliant"] and result["sub_2_1_score"] == 100
 
 
 def test_accuracy_review_uses_360_second_timeout(monkeypatch):

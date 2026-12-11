@@ -1,6 +1,6 @@
 # stock_agent — A 股多轮个股研究 Agent 项目
 
-基于 **PiAgent（RPC 持久会话 + 金融研究扩展）** 与 **6 工具受控 Proxy MCP 数据底座** 构建的独立 A 股个股研究与多轮对话 Agent 项目，零依赖评测代码，可独立安装、运行与测试。
+基于 **PiAgent（RPC 持久会话 + 金融研究扩展）** 与 **11 工具受控 Proxy MCP 数据底座（6 核心基础工具 + 5 专项扩展工具）** 构建的独立 A 股个股研究与多轮对话 Agent 项目，零依赖评测代码，可独立安装、运行与测试。
 
 ## 目录结构
 
@@ -8,28 +8,29 @@
 stock_agent/
 ├── chat_stock.py              # 多轮交互式个股研究 CLI（Pi RPC 会话）
 ├── run_stock.py               # 单只股票全面研报运行 CLI（支持 pi / python 引擎）
-├── pi_agent.py                # PiStockSession RPC 客户端与环境构建
+├── pi_agent.py                # PiStockSession RPC 客户端与环境构建（支持 proxy_tools 白名单隔离）
 ├── python_agent.py            # 纯 Python 工具调用引擎
 ├── agent_runtime.py           # Agent 通用运行底座（解耦自原 eval_runner）
-├── proxy_mcp/                 # 6 工具 MCP 代理层（时点过滤、缓存、富化、脱敏、多源路由）
+├── proxy_mcp/                 # 11 工具 MCP 代理层（时点过滤、缓存、富化、脱敏、多源路由、本地计算器）
 │   ├── server.py              # MCP stdio 服务入口
-│   ├── schemas.py             # 6 工具 Pydantic 请求/响应 Schema（extra=forbid）
+│   ├── schemas.py             # 11 工具 Pydantic 请求/响应 Schema（extra=forbid）与 TOOL_METADATA
+│   ├── calculator.py          # 只读 AST + Decimal 高精度金融计算器
 │   ├── as_of_filter.py        # Point-in-Time 防未来数据泄漏过滤
 │   ├── enrichment.py          # 财务/估值/基准超额收益指标计算
 │   ├── model_formatter.py     # 面向模型的紧凑格式化器
 │   ├── mock_hooks.py          # 故障/空包/冲突 Mock 注入钩子
 │   ├── cache.py / trace_logger.py
-│   └── providers/             # AkShare / HiThink / Eastmoney / Stub 路由
+│   └── providers/             # AkShare / HiThink / Eastmoney / Wind / Stub 路由
 ├── .pi/                       # Pi 运行配置与金融研究扩展
 │   ├── extensions/stock-research/  # 状态追踪、read 路径护栏、金融研究账本压缩
 │   ├── skills/                # 个股全面研报 Skill
-│   ├── mcp.json               # 6 工具直暴露 MCP 配置
+│   ├── mcp.json               # 11 工具直暴露 MCP 配置
 │   └── settings.json          # Pi 会话与压缩默认配置
 ├── prompts/                   # 系统提示词与研报 SOP
 │   ├── stock_chat_system.md
 │   ├── stock_analyst_sop.md
 │   └── stock_multiturn_addon.md
-├── tests/                     # 13 套独立单元与扩展测试（484 passed）
+├── tests/                     # 15 套独立单元与扩展测试（593 passed）
 ├── docs/                      # 核心 Agent 架构设计、审计与搭建文档
 ├── pyproject.toml / requirements.txt / .env.example / pytest.ini
 ```

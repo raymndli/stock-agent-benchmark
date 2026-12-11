@@ -114,12 +114,7 @@ def test_single_turn_and_request_contract(tmp_path, monkeypatch, thinking, model
         assert body["stream"] is False
         assert body["messages"] == [{"role": "system", "content": "遵守 SOP"},
                                     {"role": "user", "content": "分析 600519.SH"}]
-        assert len(body["tools"]) == 6
-        assert {tool["function"]["name"] for tool in body["tools"]} == {
-            PREFIX + name for name in (
-                "get_prices", "get_financials", "get_news", "get_announcements", "get_valuation", "get_market_context",
-            )
-        }
+        assert len(body["tools"]) == len(TOOL_DESCRIPTIONS)
         assert body["tools"] == [{"type": "function", "function": {
             "name": PREFIX + name, "description": description,
             "parameters": TOOL_REQUEST_MODELS[name].model_json_schema(),
@@ -140,6 +135,24 @@ def test_single_turn_and_request_contract(tmp_path, monkeypatch, thinking, model
     assert events[2]["reasoning_content"] == "依据" and events[2]["content"] == "结论"
     assert events[2]["tool_calls"] == [] and events[2]["finish_reason"] == "stop"
     assert rows(result["proxy_trace_path"]) == []
+
+
+def test_calculate_without_stock_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fixture-key")
+    transport, requests = scripted(
+        reply(calls=[call("math", PREFIX + "calculate", '{"expression":"0.1 + 0.2"}')]),
+        reply("0.3"),
+    )
+
+    result = run(tmp_path, transport)
+
+    assert result["final_answer"] == "0.3"
+    _, trace = assert_dual_logs(result, requests)
+    calculation, = trace.values()
+    assert calculation["arguments"] == {"expression": "0.1 + 0.2"}
+    assert calculation["filtered_response"]["records"] == [
+        {"expression": "0.1 + 0.2", "exact": "0.3", "rounded": 0.3, "precision": 4},
+    ]
 
 
 def test_default_routed_provider_preserves_project_credentials(tmp_path, monkeypatch):
@@ -244,7 +257,7 @@ def test_proxy_rejects_invalid_arguments_and_unknown_tools(tmp_path):
     calls = [
         call("schema", PREFIX + "get_financials", json.dumps({**PARAMS, "query": "资本充足率"})),
         call("syntax", "get_announcements", "{bad json"),
-        call("unknown", PREFIX + "get_shareholders"),
+        call("unknown", PREFIX + "get_portfolio"),
         call("array", "get_news", "[]"),
     ]
     transport, requests = scripted(reply(calls=calls), reply("工具错误已处理"))
@@ -256,7 +269,7 @@ def test_proxy_rejects_invalid_arguments_and_unknown_tools(tmp_path):
     tools = {entry["tool_call_id"]: entry["content"] for entry in requests[1]["messages"] if entry["role"] == "tool"}
     assert "query: Extra inputs are not permitted" in tools["schema"]
     assert "arguments: expected valid JSON" in tools["syntax"]
-    assert "status: error" in tools["unknown"] and "Unknown tool: get_shareholders" in tools["unknown"]
+    assert "status: error" in tools["unknown"] and "Unknown tool: get_portfolio" in tools["unknown"]
     assert "arguments: Input should be a valid dictionary" in tools["array"]
     events, trace = assert_dual_logs(result, requests)
     assert all(row["raw_response"] is None and row["arguments"] == {} for row in trace.values())

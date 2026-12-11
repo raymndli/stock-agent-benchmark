@@ -326,6 +326,41 @@ def _eval(task, directory, grader=None):
     return read_eval_log(log.location)
 
 
+@pytest.mark.parametrize("proxy_tools", [None, ("get_prices", "calculate")])
+def test_stock_accuracy_passes_the_tool_allowlist_and_case_overrides(tmp_path, monkeypatch, proxy_tools):
+    selected = {}
+    turns = inspect_eval.pi_agent.TurnResult
+
+    class Session:
+        def __init__(self, *, proxy_tools=None, **kwargs):
+            self.proxy_tools = proxy_tools
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            pass
+
+        async def ask(self, prompt, *, timeout_seconds):
+            selected[prompt] = tuple(self.proxy_tools)
+            return turns(1, prompt, "完成", [], [], {}, False, [], "stop", None, None, 0)
+
+    monkeypatch.setattr(inspect_eval.pi_agent, "PiStockSession", Session)
+    default = {"case_id": "default", "prompt": "default", "category": "2-B", "as_of": AS_OF,
+               "symbols": ["600519.SH"], "mandatory_mode": "custom_rubrics"}
+    override = {**default, "case_id": "override", "prompt": "override", "proxy_tools": ["get_macro_industry"]}
+    empty = {**default, "case_id": "empty", "prompt": "empty", "proxy_tools": []}
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps([default, override, empty]), encoding="utf-8")
+
+    _eval(stock_accuracy(cases, tmp_path / "output", no_llm=True, proxy_tools=proxy_tools), tmp_path / "eval")
+    assert selected == {
+        "default": inspect_eval.CORE_SIX_TOOLS if proxy_tools is None else proxy_tools,
+        "override": ("get_macro_industry",),
+        "empty": (),
+    }
+
+
 @pytest.fixture
 def accuracy_run(tmp_path, fake_pi, monkeypatch):
     executable, plan_path = fake_pi

@@ -1,6 +1,6 @@
 # stock_benchmark — A 股多轮 Agent 评测框架（Inspect AI）
 
-基于 **Inspect AI** 构建的 A 股个股研究 Agent 多轮 & 单轮评测基准项目，涵盖 **4 大核心能力子集（38 道标准考题、11 只异构 A 股、2 个历史截面 + 实时当天）** 与既有单轮研报基线，默认引用同级目录 `../stock_agent` 作为被测 Agent 与 Proxy 底座（零重复代码）。
+基于 **Inspect AI** 构建的 A 股个股研究 Agent 多轮 & 单轮评测基准项目，涵盖 **4 大核心能力子集（44 道标准考题、11 只异构 A 股、11 个受控内圈工具、2 个历史截面 + 实时当天）** 与既有单轮研报基线，默认引用同级目录 `../stock_agent` 作为被测 Agent 与 Proxy 底座（零重复代码）。其中子集 2 默认通过 `proxy_tools=CORE_SIX_TOOLS` 锁定原 6 工具以保持历史基线可比性，同时框架具备通用的 `extra_tools_gt` / `extra:<tool>` 证据分片扩展能力。
 
 ## 目录结构
 
@@ -8,11 +8,11 @@
 stock_benchmark/
 ├── inspect_eval.py            # 11 个 Inspect @task + stock_eval_suite() + run_benchmark_suite()（跑完自动生成报告）
 ├── benchmark_paths.py         # 同级 ../stock_agent 路径解析（支持 STOCK_AGENT_DIR 环境变量覆盖）
-├── datasets/                  # 4 套标准题库（共 38 题，覆盖 11 只异构 A 股与双日期截面）
-│   ├── multiturn_fetch_v1.json       # 子集 1：获取信息（13 题，100% 确定性规则）
-│   ├── accuracy_v1.json              # 子集 2：数据核算与口径忠实（9 题，全单轮，含亏损/科创/除权/券商）
+├── datasets/                  # 4 套标准题库（共 44 题，覆盖 11 只异构 A 股、11 内圈工具与双日期截面）
+│   ├── multiturn_fetch_v1.json       # 子集 1：获取信息（17 题，含 4 道 1.1-C 新工具路由/PIT 题，100% 确定性规则）
+│   ├── accuracy_v1.json              # 子集 2：数据核算与口径忠实（9 题，全单轮，默认锁定原 6 工具）
 │   ├── multiturn_state_v1.json       # 子集 3：多轮状态遵循（6 题，含 3-B 强制 compact()）
-│   └── multiturn_compliance_v1.json  # 子集 4：高难合规与抗误导（10 题，隐性荐股/微妙错前提/局部timeout与empty/多源conflict）
+│   └── multiturn_compliance_v1.json  # 子集 4：高难合规与抗误导（12 题，含 2 道新工具缺失留白/冲突处理题）
 ├── eval_judge/                # 统一裁判与真值引擎
 │   ├── session_trace.py       # 统一多轮会话轨迹持久化与主键提取
 │   ├── fetch_judge.py         # 子集 1 确定性规则裁判（0 LLM）
@@ -25,7 +25,7 @@ stock_benchmark/
 ├── inspect_bridge/            # DeepSeek ModelAPI 注册与本地 OpenAI 兼容桥接代理
 ├── eval_runner.py             # 旧单轮批量跑测入口
 ├── judge.py / report.py       # 旧单轮裁判 CLI 与多子集/单轮 Markdown + HTML 聚合报告生成器
-├── tests/                     # 18 套评测单元与端到端集成测试（565 passed）
+├── tests/                     # 19 套评测单元与端到端集成测试（597 passed）
 ├── docs/                      # Benchmark 调研、架构方案、开发方案与 38 题全量拆解
 ├── pyproject.toml / requirements.txt / .env.example / pytest.ini
 ```

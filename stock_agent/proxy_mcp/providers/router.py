@@ -124,12 +124,32 @@ class RoutedProvider(DataProvider):
     async def get_announcements(self, request: ToolRequest) -> ProviderResponse:
         return await self._route("get_announcements", request, (self.eastmoney,))
 
+    async def get_corporate_actions(self, request: ToolRequest) -> ProviderResponse:
+        if request.action_type in ("repurchase", "incentive"):
+            providers = (self.eastmoney, self.hithink)
+        else:
+            providers = self._hithink_first()
+        return await self._route("get_corporate_actions", request, providers)
+
+    async def get_shareholders(self, request: ToolRequest) -> ProviderResponse:
+        return await self._route("get_shareholders", request, (self.eastmoney,))
+
+    async def get_trading_sentiment(self, request: ToolRequest) -> ProviderResponse:
+        return await self._route("get_trading_sentiment", request, self._hithink_first())
+
+    async def get_macro_industry(self, request: ToolRequest) -> ProviderResponse:
+        return await self._route("get_macro_industry", request, (self.eastmoney,))
+
+    def _hithink_first(self) -> tuple[DataProvider, ...]:
+        return (self.hithink, self.eastmoney) if self.hithink.client.configured else (self.eastmoney,)
+
     @staticmethod
     async def _route(
         tool: ToolName, request: ToolRequest, providers: tuple[DataProvider, ...]
     ) -> ProviderResponse:
         try:
-            ashare_symbol(request.symbol)
+            if request.symbol is not None or tool != "get_macro_industry":
+                ashare_symbol(request.symbol or "")
         except ValueError as error:
             return ProviderResponse(status="error", raw_response=None, warnings=[str(error)])
 

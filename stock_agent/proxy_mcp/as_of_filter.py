@@ -2,14 +2,11 @@
 
 from datetime import date, datetime, timedelta
 
-from .schemas import Record, ToolName, ToolRequest, end_of_day, parse_market_time
+from .schemas import TOOL_METADATA, Record, ToolName, ToolRequest, end_of_day, parse_market_time
 
 TIME_FIELDS: dict[ToolName, str] = {
-    "get_prices": "trade_date",
-    "get_valuation": "trade_date",
-    "get_financials": "NOTICE_DATE",
-    "get_news": "published_at",
-    "get_announcements": "published_at",
+    name: field for name, metadata in TOOL_METADATA.items()
+    if name != "get_market_context" and (field := metadata["date_field"]) is not None
 }
 WITHHELD_FINANCIAL_FIELDS = (
     "symbol", "report_date", "REPORT_DATE", "statement", "period_type", "NOTICE_DATE", "UPDATE_DATE",
@@ -20,6 +17,8 @@ WITHHELD_FINANCIAL_FIELDS = (
 def filter_as_of(
     tool_name: ToolName, request: ToolRequest, records: list[Record]
 ) -> tuple[list[Record], list[str]]:
+    if tool_name == "calculate":
+        return records, []
     if tool_name == "get_market_context":
         return _filter_market_context(request, records)
     kept: list[Record] = []
@@ -28,6 +27,12 @@ def filter_as_of(
     field = TIME_FIELDS[tool_name]
     for index, record in enumerate(records):
         label = f"{tool_name} record[{index}]"
+        if tool_name == "get_shareholders":
+            report = _parse_time(record.get("report_date"))
+            report_cutoff = cutoff if isinstance(report, datetime) else cutoff.date()
+            if report is not None and report > report_cutoff:
+                warnings.append(f"{label}: excluded because report_date is after the cutoff")
+                continue
         value = _parse_time(record.get(field))
         if value is None or (field == "trade_date" and isinstance(value, datetime)):
             warnings.append(f"{label}: excluded because {field} could not be verified")

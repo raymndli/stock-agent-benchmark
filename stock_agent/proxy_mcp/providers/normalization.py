@@ -4,6 +4,8 @@ import re
 from datetime import date, datetime, timedelta
 from math import isfinite
 
+from pydantic import JsonValue
+
 from ..schemas import Record, ToolRequest, parse_market_time
 
 
@@ -24,6 +26,27 @@ def date_window(request: ToolRequest, days: int) -> tuple[date, date]:
     return start, end
 
 
+def first_value(row: Record, *fields: str) -> JsonValue:
+    for field in fields:
+        value = row.get(field)
+        if value is not None and value != "":
+            return value
+    return None
+
+
+def row_symbol(value: object) -> str | None:
+    if isinstance(value, (str, int)) and not isinstance(value, bool):
+        value = str(value).strip().upper()
+        if value.isascii() and value.isdigit():
+            value = value.zfill(6)
+        try:
+            code, exchange = ashare_symbol(value)
+            return f"{code}.{exchange}"
+        except ValueError:
+            pass
+    return None
+
+
 def market_time(value: object) -> str | None:
     if isinstance(value, (date, datetime)):
         value = value.isoformat()
@@ -34,6 +57,17 @@ def market_time(value: object) -> str | None:
         except ValueError:
             return value or None
     return None
+
+
+def market_date(value: object, cutoff: datetime) -> date | None:
+    """Normalize an upstream date while checking any time precision before discarding it."""
+    try:
+        instant = parse_market_time(market_time(value))
+    except ValueError:
+        return None
+    if isinstance(instant, datetime):
+        return instant.date() if instant <= cutoff else None
+    return instant if instant <= cutoff.date() else None
 
 
 def number(value: object) -> float | None:

@@ -689,7 +689,7 @@ def test_render_suite_markdown_and_offline_html(suite_eval_files):
     assert [heading.get_text() for heading in soup.select("h2")] == headings
     for document in (markdown, soup.get_text()):
         for value in ("61.09", "240 秒", "53.33%", "$0.0060", "605", "$0.1550", "87.50", "50.00%",
-                      "get_financials", "口径冲突", "acc-a", "600519.SH、000858.SZ", "复评说明", "裁判连接中断"):
+                      "财务三表 × 1", "口径冲突", "acc-a", "600519.SH、000858.SZ", "复评说明", "裁判连接中断"):
             assert value in document
         assert "证据" * 200 in document
     assert "复评说明 \\| &lt;script&gt;" in markdown

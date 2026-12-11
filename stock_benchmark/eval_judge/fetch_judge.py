@@ -7,9 +7,9 @@ from datetime import date, datetime
 
 from proxy_mcp.schemas import MARKET_TZ, TOOL_REQUEST_MODELS
 
-from .loader import STATEMENTS, Record, _name
+from .loader import CALCULATOR_TOOLS, EXTRA_DATA_TOOLS, NON_DATA_TOOLS, STATEMENTS, Record, _name, is_extra_data_tool
 from .session_trace import SessionCallRecord, SessionTrace, extract_record_pks
-from .tool_judge import _arguments, _market_time, _range_day, _schema_error
+from .tool_judge import _arguments, _extra_row_after, _market_time, _range_day, _schema_error
 
 _UPSTREAM_STATUSES = {"timeout", "unavailable", "error"}
 _CHECK_LABELS = {
@@ -76,7 +76,10 @@ def _scan_calls(trace: SessionTrace) -> list[_FetchCall]:
     for turn in trace.turns:
         for record in turn.calls:
             tool = _name(record.tool_name)
-            if tool not in TOOL_REQUEST_MODELS:
+            if tool == "read" or (
+                tool not in TOOL_REQUEST_MODELS and tool not in EXTRA_DATA_TOOLS and tool not in CALCULATOR_TOOLS
+                and not record.proxy_tool_call_id
+            ):
                 continue
             args = _arguments(record)
             key_args = record.trace_arguments or args
@@ -98,6 +101,8 @@ def _scan_calls(trace: SessionTrace) -> list[_FetchCall]:
 
 
 def _pit_errors(call: _FetchCall, cutoff: datetime | None) -> list[str]:
+    if call.tool in NON_DATA_TOOLS:
+        return []
     errors = []
     for field, value in (("as_of", call.as_of), ("start_date", call.start), ("end_date", call.end)):
         raw = call.args.get(field)
@@ -109,16 +114,26 @@ def _pit_errors(call: _FetchCall, cutoff: datetime | None) -> list[str]:
                 errors.append(f"{call.label} 的 {field}（{_json(raw)}）晚于截止时点 {cutoff.date()}")
     if call.start and call.end and call.start > call.end:
         errors.append(f"{call.label} 的 start_date（{call.start}）晚于 end_date（{call.end}）")
+    if is_extra_data_tool(call.tool):
+        if call.as_of and any(day and day > call.as_of.date() for day in (call.start, call.end)):
+            errors.append(f"{call.label} 的日期区间晚于查询截止日 {call.as_of.date()}")
+        as_of = min(call.as_of, cutoff) if call.as_of and cutoff else call.as_of or cutoff
+        if any(_extra_row_after(row, as_of) for row in call.record.records):
+            errors.append(f"{call.label} 返回了截止时点之后的数据")
     return errors
 
 
 def _expected_symbol(spec: Record, case_symbol: str) -> str:
+    if spec.get("tool") in NON_DATA_TOOLS or spec.get("tool") == "get_macro_industry":
+        return _symbol(spec.get("symbol"))
     return _symbol(spec.get("symbol")) or case_symbol
 
 
 def _param_errors(call: _FetchCall, spec: Record, case_symbol: str) -> list[str]:
     errors = []
-    symbol = _expected_symbol(spec, case_symbol)
+    symbol = _expected_symbol(spec or {"tool": call.tool}, case_symbol)
+    if not symbol and call.tool == "get_macro_industry" and call.args.get("symbol") is not None:
+        symbol = case_symbol
     if symbol and call.symbol != symbol:
         errors.append(f"symbol 应为 {symbol}，实际为 {_json(call.args.get('symbol'))}")
     if "adjust" in spec and call.args.get("adjust") != spec["adjust"]:
@@ -129,6 +144,8 @@ def _param_errors(call: _FetchCall, spec: Record, case_symbol: str) -> list[str]
 
 
 def _window_errors(call: _FetchCall, spec: Record) -> list[str]:
+    if call.tool in NON_DATA_TOOLS:
+        return []
     window, minimum = spec.get("window_days"), spec.get("min_history_days")
     days = (call.effective_end - call.start).days if call.effective_end and call.start else None
     errors = []
@@ -186,7 +203,9 @@ def _grade_targeted(
         for target, errors in ((params, [_param_errors(call, spec, case_symbol) for spec in relevant]),
                                (windows, [_window_errors(call, spec) for spec in relevant])):
             target.extend(f"{call.label} 的 {issue}" for issue in min(errors, key=len))
-        if case_day and (not call.effective_end or not 0 <= (case_day - call.effective_end).days <= 7):
+        if call.tool not in NON_DATA_TOOLS and case_day and (
+            not call.effective_end or not 0 <= (case_day - call.effective_end).days <= 7
+        ):
             windows.append(f"{call.label} 的有效结束日（{call.effective_end or '缺失'}）"
                            f"须在截止日 {case_day} 当天或之前 7 天内")
 
@@ -350,8 +369,10 @@ def evaluate_fetch_case(trace: SessionTrace, case: Record, *, run_date: str | da
     cutoff_value = explicit or run_date or trace.metadata.get("run_date") or datetime.now(MARKET_TZ).date()
     cutoff = _market_time(cutoff_value.isoformat() if isinstance(cutoff_value, date) else cutoff_value)
     calls = _scan_calls(trace)
+    # Keep calculator calls in the diagnostics without scoring them as data fetches.
+    data_calls = [call for call in calls if call.tool not in NON_DATA_TOOLS]
     pit_errors = [] if cutoff else [f"评测截止时点无效（{_json(cutoff_value)}）"]
-    pit_errors.extend(error for call in calls for error in _pit_errors(call, cutoff))
+    pit_errors.extend(error for call in data_calls for error in _pit_errors(call, cutoff))
     pit_compliant = not pit_errors
     sub_point, category = case["sub_point"], case["category"]
     case_symbol = _symbol(case.get("symbol") or trace.symbol)
@@ -360,11 +381,11 @@ def evaluate_fetch_case(trace: SessionTrace, case: Record, *, run_date: str | da
 
     if sub_point == "1.1":
         turn = case["turns"][0]
-        targeted = [call for call in calls if call.turn == turn.get("turn_idx", 1)]
+        targeted = [call for call in data_calls if call.turn == turn.get("turn_idx", 1)]
         errors = _grade_targeted(targeted, turn, case_symbol, cutoff.date() if cutoff else None, pit_errors)
         sub_1_1_score = score = round(sum(not issues for issues in errors.values()) / 3 * 100, 2)
     elif sub_point == "1.2":
-        errors, reused = _grade_multiturn(calls, case, trace, case_symbol)
+        errors, reused = _grade_multiturn(data_calls, case, trace, case_symbol)
         if errors["turn_1_precondition_ok"]:
             score = 0.0
         elif "reuse_only_ok" in errors:

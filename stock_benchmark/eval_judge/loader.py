@@ -9,9 +9,26 @@ from typing import Any, Iterator
 PREFIX = "mcp__stock_eval_proxy__"
 FOUR_TOOLS = ("get_prices", "get_financials", "get_announcements", "get_news")
 SIX_TOOLS = (*FOUR_TOOLS, "get_valuation", "get_market_context")
+CALCULATOR_TOOLS = frozenset(("calculate",))
+NON_DATA_TOOLS = CALCULATOR_TOOLS | {"read"}
 PUBLICATION_TOOLS = frozenset(("get_announcements", "get_news"))
 STATEMENTS = ("balance", "income", "cashflow")
 Record = dict[str, Any]
+_EXTRA_KEY_FIELDS = {
+    "get_corporate_actions": (
+        ("event_date",), ("action_type",), ("title", "ex_date", "dividend_per_share", "cash_per_share", "event_id"),
+    ),
+    "get_shareholders": (("event_date",), ("report_date",), ("scope",), ("holder_name", "metric")),
+    "get_trading_sentiment": (("trade_date",), ("mode",), ("symbol", "reason", "rank")),
+    "get_macro_industry": (("period_date",), ("indicator", "metric", "name")),
+    "calculate": (("expression",),),
+}
+EXTRA_DATA_TOOLS = frozenset(_EXTRA_KEY_FIELDS) - CALCULATOR_TOOLS
+EXTRA_DATE_FIELDS = ("event_date", "period_date", "trade_date", "report_date", "date")
+_GENERIC_KEY_FIELDS = (
+    *EXTRA_DATE_FIELDS, "as_of", "published_at", "id", "event_id", "record_id", "symbol", "code",
+    "name", "title", "indicator", "metric",
+)
 _DATE = r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?"
 _SYMBOL = r"\b\d{6}\.(?:SH|SZ|BJ)\b"
 _TRUNCATION = re.compile(
@@ -95,6 +112,32 @@ def _log_path(row: Record, directory: Path | None, key: str, filename: str) -> P
 
 def _name(value: str | None) -> str:
     return (value or "").removeprefix(PREFIX)
+
+
+def is_extra_data_tool(tool: str) -> bool:
+    return bool(tool) and tool not in SIX_TOOLS and tool not in NON_DATA_TOOLS
+
+
+def _key_value(value: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return value
+
+
+def extra_record_key(tool: str, row: Record, args: Record) -> tuple:
+    context = {field: args.get(field) for field in ("expression", "action_type", "scope", "mode")}
+    context.update({field: value for field, value in row.items() if value not in (None, "")})
+    groups = _EXTRA_KEY_FIELDS.get(tool, ())
+    key = tuple(next((_key_value(context[field]) for field in fields if context.get(field) not in (None, "")), None)
+                for fields in groups)
+    if any(value is not None for value in key):
+        return key
+    fields = dict.fromkeys((*_GENERIC_KEY_FIELDS, *sorted(
+        field for field in row if field.endswith(("_date", "_id", "_name", "_code"))
+    )))
+    identity = tuple((field, _key_value(row[field])) for field in fields
+                     if row.get(field) not in (None, ""))
+    return identity or (_key_value(row),)
 
 
 def _text(value: Any) -> str | None:

@@ -19,12 +19,14 @@ from proxy_mcp.mock_hooks import load_mock_config
 from proxy_mcp.model_formatter import format_tool_response_for_model
 from proxy_mcp.providers import akshare_provider
 from proxy_mcp.providers.base import ProviderResponse, StubProvider
-from proxy_mcp.schemas import ToolRequest, ToolResponse
+from proxy_mcp.schemas import (
+    CORE_SIX_TOOLS, TOOL_DESCRIPTIONS, TOOL_METADATA, TOOL_REQUEST_MODELS, MacroIndustryRequest, ToolRequest, ToolResponse,
+)
 from proxy_mcp.server import DEFAULT_PYTHON_MAX_RESPONSE_BYTES, PROJECT_DIR, Proxy
 from proxy_mcp.trace_logger import TraceLogger
 
 
-TOOLS = {"get_prices", "get_financials", "get_news", "get_announcements", "get_valuation", "get_market_context"}
+TOOLS = set(TOOL_DESCRIPTIONS)
 
 
 def request_for(as_of="2025-05-20", **kwargs):
@@ -44,6 +46,31 @@ def test_request_validation(fields):
         request_for(**fields)
 
 
+def test_macro_request_normalizes_symbol_and_query_and_keeps_existing_cutoff_conventions():
+    request = MacroIndustryRequest(symbol=" 600519.sh ", query=" GDP growth ", as_of="2025-05-20T02:00Z")
+    assert (request.symbol, request.query, request.as_of) == ("600519.SH", "GDP growth", "2025-05-20T10:00:00+08:00")
+    assert request.to_tool_request().cutoff.isoformat() == request.as_of
+    assert MacroIndustryRequest(query="GDP", as_of="2025-05-20").symbol is None
+
+
+@pytest.mark.parametrize("invalid", [
+    {"query": " "}, {"as_of": None}, {"symbol": "bad symbol"}, {"limit": -1},
+    {"start_date": "2025-05-21", "end_date": "2025-05-20"}, {"start_date": "2025-05-19T00:00:00"},
+])
+def test_macro_request_rejects_invalid_fields(invalid):
+    with pytest.raises(ValidationError):
+        MacroIndustryRequest.model_validate({"query": "GDP", "as_of": "2025-05-20"} | invalid)
+
+
+def test_tool_metadata_matches_registered_request_requirements():
+    assert set(TOOL_METADATA) == TOOLS == set(TOOL_REQUEST_MODELS)
+    for name, metadata in TOOL_METADATA.items():
+        required = TOOL_REQUEST_MODELS[name].model_json_schema()["required"]
+        assert metadata["core_six"] == (name in CORE_SIX_TOOLS)
+        assert metadata["requires_symbol"] == ("symbol" in required)
+        assert metadata["requires_as_of"] == ("as_of" in required)
+
+
 @pytest.mark.parametrize(
     ("tool_name", "field", "prior", "boundary", "future"),
     [
@@ -52,6 +79,10 @@ def test_request_validation(fields):
         ("get_financials", "NOTICE_DATE", "2025-05-18", "2025-05-20", "2025-05-21"),
         ("get_news", "published_at", "2025-05-18T23:59:59+08:00", "2025-05-20T15:59:59Z", "2025-05-20T16:00:00Z"),
         ("get_announcements", "published_at", "2025-05-18T23:59:59+08:00", "2025-05-20T23:59:59.999999", "2025-05-21T00:00:00+08:00"),
+        ("get_corporate_actions", "event_date", "2025-05-18", "2025-05-20", "2025-05-21"),
+        ("get_shareholders", "event_date", "2025-05-18", "2025-05-20", "2025-05-21"),
+        ("get_trading_sentiment", "trade_date", "2025-05-18", "2025-05-20", "2025-05-21"),
+        ("get_macro_industry", "period_date", "2025-05-18", "2025-05-20", "2025-05-21"),
     ],
 )
 def test_pit_inclusive_dates_bounds_and_unverified_times(tool_name, field, prior, boundary, future):
@@ -71,6 +102,17 @@ def test_pit_inclusive_dates_bounds_and_unverified_times(tool_name, field, prior
     assert all(field in warning for warning in warnings)
     assert "record[3]" in warnings[0]
     assert "record[4]" in warnings[1]
+
+
+def test_shareholder_report_date_is_also_subject_to_cutoff():
+    rows = [
+        {"event_date": "2025-05-19", "report_date": "2025-05-21"},
+        {"event_date": "2025-05-19", "report_date": "2025-05-20"},
+        {"event_date": "2025-05-20"},
+    ]
+    filtered, warnings = filter_as_of("get_shareholders", request_for(), rows)
+    assert filtered == rows[1:]
+    assert warnings == ["get_shareholders record[0]: excluded because report_date is after the cutoff"]
 
 
 @pytest.mark.parametrize("tool_name", ["get_news", "get_announcements"])
@@ -991,8 +1033,8 @@ def test_proxy_hot_reloads_mock_file_between_calls(tmp_path):
         assert first.status == "ok" and first.source == provider.source and not first.meta.mock_mode
         assert first.records == [{"trade_date": "2025-05-20", "close": 10}]
 
-        mock_file.write_text(json.dumps(dict.fromkeys(TOOLS, "empty")), encoding="utf-8")
-        for tool in sorted(TOOLS):
+        mock_file.write_text(json.dumps(dict.fromkeys(CORE_SIX_TOOLS, "empty")), encoding="utf-8")
+        for tool in CORE_SIX_TOOLS:
             empty = await proxy.call(tool, request)
             assert empty.meta.mock_mode and not empty.meta.cache_hit
             assert empty.source == "mock" and empty.status == empty.meta.scenario == "empty"
@@ -1005,6 +1047,35 @@ def test_proxy_hot_reloads_mock_file_between_calls(tmp_path):
 
     asyncio.run(exercise())
     assert provider.calls == 1
+
+
+@pytest.mark.parametrize(("name", "arguments", "date_field", "value_field"), [
+    ("get_corporate_actions", {"action_type": "repurchase"}, "event_date", "repurchased_shares"),
+    ("get_shareholders", {"scope": "top_holders"}, "event_date", "holding_pct"),
+    ("get_trading_sentiment", {"mode": "hot_rank"}, "trade_date", "rank"),
+    ("get_macro_industry", {"query": "GDP"}, "period_date", "value"),
+])
+@pytest.mark.parametrize("scenario", ["timeout", "empty", "conflict"])
+def test_new_data_tools_run_mock_scenarios_and_preserve_records(tmp_path, name, arguments, date_field, value_field, scenario):
+    proxy = make_proxy(tmp_path, mocks={name: scenario})
+    arguments = {"as_of": "2025-05-20", "end_date": "2025-05-19", **arguments}
+    if TOOL_METADATA[name]["requires_symbol"]:
+        arguments["symbol"] = "600519.SH"
+    request = TOOL_REQUEST_MODELS[name].model_validate(arguments).to_tool_request()
+
+    response = asyncio.run(proxy.call(name, request))
+
+    assert response.status == scenario and response.meta.mock_mode
+    if scenario != "conflict":
+        assert response.records == []
+        return
+    first, second = response.records
+    assert first[date_field] == second[date_field] == "2025-05-19"
+    assert first[value_field] != second[value_field]
+    contents = json.dumps(response.records, ensure_ascii=False)
+    assert "mock" not in contents and "模拟" not in contents
+    formatted = format_tool_response_for_model(name, response)
+    assert f"|{date_field}|" in formatted and f"|{value_field}|" in formatted
 
 
 @pytest.mark.parametrize("config", ['{"get_prices":"wrong"}', '{"wrong_tool":"empty"}', '{'])
@@ -1132,6 +1203,11 @@ def test_official_sdk_stdio_lists_and_calls_all_tools(tmp_path):
         "get_announcements": {"query": "operating data"},
         "get_valuation": {"limit": 2},
         "get_market_context": {"limit": 2},
+        "calculate": {"expression": "0.1 + 0.2"},
+        "get_corporate_actions": {"action_type": "dividend"},
+        "get_shareholders": {"scope": "top_holders"},
+        "get_trading_sentiment": {"mode": "dragon_tiger"},
+        "get_macro_industry": {"query": "GDP growth"},
     }
 
     async def exercise():
@@ -1140,6 +1216,8 @@ def test_official_sdk_stdio_lists_and_calls_all_tools(tmp_path):
             "get_prices": "conflict", "get_financials": "empty",
             "get_news": "timeout", "get_announcements": "unavailable",
             "get_valuation": "unavailable", "get_market_context": "unavailable",
+            "calculate": "ok", "get_corporate_actions": "unavailable", "get_shareholders": "unavailable",
+            "get_trading_sentiment": "unavailable", "get_macro_industry": "unavailable",
         }
         payloads = {}
         async with stdio_client(params) as (stdin, stdout):
@@ -1151,16 +1229,23 @@ def test_official_sdk_stdio_lists_and_calls_all_tools(tmp_path):
                 assert len(registered) == len(TOOLS)
                 for tool in registered:
                     specific_arguments = tool_arguments[tool.name]
-                    assert tool.input_schema["properties"].keys() == common_fields | specific_arguments.keys()
+                    arguments = {"symbol": "600519.sh", "as_of": "2025-05-20", **specific_arguments}
+                    fields = common_fields | specific_arguments.keys()
+                    required = {"symbol", "as_of"}
+                    if tool.name == "calculate":
+                        arguments = specific_arguments
+                        fields, required = {"expression", "precision"}, {"expression"}
+                    elif tool.name == "get_macro_industry":
+                        arguments.pop("symbol")
+                        required = {"as_of", "query"}
+                    assert tool.input_schema["properties"].keys() == fields
                     assert tool.input_schema["additionalProperties"] is False
-                    assert set(tool.input_schema["required"]) == {"symbol", "as_of"}
+                    assert set(tool.input_schema["required"]) == required
                     assert set(tool.output_schema["required"]) == set(ToolResponse.model_fields)
                     assert tool.output_schema == ToolResponse.model_json_schema()
                     if tool.name in ("get_valuation", "get_market_context"):
                         assert tool.annotations.read_only_hint is True
-                    result = await session.call_tool(tool.name, {
-                        "symbol": "600519.sh", "as_of": "2025-05-20", **specific_arguments,
-                    })
+                    result = await session.call_tool(tool.name, arguments)
                     assert result.is_error == (tool.name == "get_news")
                     payload = result.content[0].text
                     assert payload.index('"summary":') < payload.index('"warnings":') < payload.index('"records":')
@@ -1174,6 +1259,9 @@ def test_official_sdk_stdio_lists_and_calls_all_tools(tmp_path):
 
     payloads, rejected = asyncio.run(exercise())
     assert payloads["get_prices"]["summary"]["conflict_detected"] is True
+    assert payloads["calculate"]["records"] == [
+        {"expression": "0.1 + 0.2", "exact": "0.3", "rounded": 0.3, "precision": 4},
+    ]
     assert all(payloads[name]["summary"] is None for name in TOOLS - {"get_prices"})
     assert rejected["summary"] is None
     trace_path = tmp_path / "trace.jsonl"
@@ -1181,7 +1269,12 @@ def test_official_sdk_stdio_lists_and_calls_all_tools(tmp_path):
     assert len(traces) == len(TOOLS) + 1
     for trace in traces[:-1]:
         assert trace["run_id"] == env["EVAL_RUN_ID"]
-        assert trace["arguments"]["symbol"] == "600519.SH"
+        if trace["tool_name"] == "calculate":
+            assert trace["arguments"] == tool_arguments["calculate"]
+        elif trace["tool_name"] == "get_macro_industry":
+            assert trace["arguments"]["symbol"] is None
+        else:
+            assert trace["arguments"]["symbol"] == "600519.SH"
         for field, value in tool_arguments[trace["tool_name"]].items():
             assert trace["arguments"][field] == value
         assert_trace_matches(trace, payloads[trace["tool_name"]], trace_path)

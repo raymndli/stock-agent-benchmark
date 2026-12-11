@@ -22,7 +22,7 @@ from proxy_mcp.mock_hooks import load_mock_config
 from proxy_mcp.model_formatter import format_tool_response_for_model
 from proxy_mcp.providers.base import DataProvider, StubProvider
 from proxy_mcp.providers.router import RoutedProvider
-from proxy_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_REQUEST_MODELS, MockScenario, ToolName
+from proxy_mcp.schemas import TOOL_DESCRIPTIONS, TOOL_REQUEST_MODELS, MockScenario, ToolName, ToolRequest
 from proxy_mcp.server import DEFAULT_PYTHON_MAX_RESPONSE_BYTES, PROJECT_DIR, Proxy
 from proxy_mcp.trace_logger import TraceLogger
 
@@ -134,7 +134,7 @@ async def _execute_tool(proxy: Proxy, call: _ToolCall) -> tuple[dict, JsonValue,
     name = cast(ToolName, call.function.name.removeprefix(TOOL_PREFIX))
     request_model = TOOL_REQUEST_MODELS.get(name)
     arguments: JsonValue = call.function.arguments
-    request = None
+    request: ToolRequest | None = None
     try:
         parsed = json.loads(call.function.arguments)
         compact(parsed)  # Reject non-finite numeric values accepted by the default JSON decoder.
@@ -146,7 +146,7 @@ async def _execute_tool(proxy: Proxy, call: _ToolCall) -> tuple[dict, JsonValue,
         warnings.insert(0, f"Unknown tool: {name}")
     elif not warnings:
         try:
-            request = request_model.model_validate(arguments)
+            request = request_model.model_validate(arguments).to_tool_request()
         except ValidationError as error:
             warnings = [
                 f"{'.'.join(map(str, item['loc'])) or 'arguments'}: {item['msg']}"
@@ -155,7 +155,7 @@ async def _execute_tool(proxy: Proxy, call: _ToolCall) -> tuple[dict, JsonValue,
     if request is None:
         response = proxy.reject(name, arguments if isinstance(arguments, dict) else {}, warnings)
     else:
-        response = await proxy.call(name, request.to_tool_request())
+        response = await proxy.call(name, request)
 
     content = format_tool_response_for_model(name, response)
     summary = tool_summary(

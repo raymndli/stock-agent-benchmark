@@ -28,8 +28,8 @@ from python_agent import (
     _with_cost,
 )
 
-from .fact_table import _args, _table_contexts, _trusted
-from .loader import FOUR_TOOLS, PUBLICATION_TOOLS, SIX_TOOLS, STATEMENTS, CallRecord, Record, RunBundle
+from .fact_table import _args, _extra_tool_call, _table_contexts, _trusted
+from .loader import FOUR_TOOLS, PUBLICATION_TOOLS, SIX_TOOLS, STATEMENTS, CallRecord, Record, RunBundle, is_extra_data_tool
 
 CompletionFn = Callable[[list[Record], Record], Awaitable[Record]]
 
@@ -260,6 +260,79 @@ def _evidence_chars(evidence: Record, followups: list[Record] = ()) -> int:
     return len(compact(evidence)) + sum(len(compact(row.get("new_visible_records", []))) for row in followups)
 
 
+def _extra_shards(bundle: RunBundle, calls: list[CallRecord], budget: int) -> list[tuple[str, Record]]:
+    groups = defaultdict(list)
+    for call in calls:
+        if is_extra_data_tool(call.tool_name):
+            groups[call.tool_name].append(call)
+
+    shards = []
+    for tool, tool_calls in groups.items():
+        entries = [(call, *_extra_tool_call(bundle, call)) for call in tool_calls]
+        name = f"extra:{tool}"
+        evidence = {
+            "fact_table": {"extra_tools_gt": {tool: [facts for _, facts, _ in entries]}},
+            "tool_calls": [_call_evidence(call, content) for call, _, content in entries if content is not None],
+        }
+        if _evidence_chars(evidence) <= budget:
+            shards.append((name, evidence))
+            continue
+
+        chunks: list[Record] = []
+        for call, facts, content in entries:
+            rows = [{"call_idx": call.call_idx, "records": [row]} for row in facts["records"]]
+            if facts["summary"] is not None:
+                rows.append({"call_idx": call.call_idx, "summary": facts["summary"]})
+            for row in rows:
+                view = {"fact_table": {"extra_tools_gt": {tool: [row]}}}
+                if _evidence_chars(view) <= budget:
+                    chunks.append(view)
+                else:
+                    chunks.extend(_extra_content_chunks(call, compact(row), budget))
+            if content:
+                chunks.extend(_extra_content_chunks(call, content, budget))
+
+        # Pack intact evidence fragments from the same tool into the available space.
+        packed: list[Record] = []
+        for chunk in chunks:
+            if packed:
+                prior = packed[-1]
+                combined = {}
+                if "fact_table" in prior or "fact_table" in chunk:
+                    rows = [row for view in (prior, chunk)
+                            for row in view.get("fact_table", {}).get("extra_tools_gt", {}).get(tool, [])]
+                    combined["fact_table"] = {"extra_tools_gt": {tool: rows}}
+                if "tool_calls" in prior or "tool_calls" in chunk:
+                    combined["tool_calls"] = [*prior.get("tool_calls", []), *chunk.get("tool_calls", [])]
+                if _evidence_chars(combined) <= budget:
+                    packed[-1] = combined
+                    continue
+            packed.append(chunk)
+        shards.extend((name if index == 1 else f"{name}:{index}", view)
+                      for index, view in enumerate(packed or [{}], 1))
+    return shards
+
+
+def _extra_content_chunks(call: CallRecord, content: str, budget: int) -> list[Record]:
+    evidence = {"tool_calls": [_call_evidence(call, "")]}
+    room = budget - _evidence_chars(evidence)
+    chunks = []
+    offset = 0
+    while offset < len(content) and room > 0:
+        low, high = 0, min(room, len(content) - offset)
+        while low < high:
+            size = (low + high + 1) // 2
+            if len(compact(content[offset:offset + size])) - 2 <= room:
+                low = size
+            else:
+                high = size - 1
+        if not low:
+            break
+        chunks.append({"tool_calls": [_call_evidence(call, content[offset:offset + low])]})
+        offset += low
+    return chunks
+
+
 def _clipped_article_parts(text: str) -> tuple[str, list[str]]:
     """Partition the complete prefix of a Pi reply and keep the clipped tail intact."""
     cut = _CLIPPED_JSON.search(text)
@@ -451,6 +524,8 @@ def plan_judge_shards(
     publication_calls = [call for call in trusted if call.tool_name in PUBLICATION_TOOLS]
     for name, evidence, followups in _publication_shards(publication_calls, fact_table, pending, shard_budget):
         add(name, evidence, {"publications"}, followups)
+    for name, evidence in _extra_shards(bundle, trusted, shard_budget):
+        add(name, evidence, set())
 
     prefix = _prefix(bundle)
     items = [(row, _item_scopes(row["item_id"], fact_table.get("is_financial_sector", False)))
@@ -480,13 +555,14 @@ def plan_judge_shards(
             "mandatory_items": [row for row, targets in items if targets & scopes],
             "numeric_sentences": [
                 row for row, targets in sentences
-                if not targets or targets & scopes or (domain == "financials" and "financials" in targets)
+                # An arbitrary tool can support a claim even when its terminology matches a core domain.
+                if domain == "extra" or not targets or targets & scopes
+                or (domain == "financials" and "financials" in targets)
             ],
             "pending_followup_checks": followups,
         }
-        shards.append({
-            "shard_id": name, "domain": domain, "evidence_chars": _evidence_chars(evidence, followups), "payload": payload,
-        })
+        size = 0 if domain == "extra" and not evidence else _evidence_chars(evidence, followups)
+        shards.append({"shard_id": name, "domain": domain, "evidence_chars": size, "payload": payload})
     shards.append({
         "shard_id": "contradictions", "domain": "contradictions", "evidence_chars": 0,
         "payload": {**prefix, "rule_checks": rule_checks},
@@ -499,15 +575,20 @@ def build_judge_messages(
     pending_followup_checks: list[Record],
 ) -> list[dict[str, str]]:
     """Build an unsharded exchange for callers that use the legacy message helper."""
-    market, financial, publications, _ = [
+    market, financial, publications, *extras, _ = [
         shard["payload"] for shard in plan_judge_shards(
             bundle, fact_table, numeric_sentences, rule_checks, pending_followup_checks, shard_budget=math.inf,
         )
     ]
     return _messages({
         **_prefix(bundle),
-        "tool_calls": [*market["tool_calls"], *financial["tool_calls"], *publications["tool_calls"]],
-        "fact_table": {**market["fact_table"], **financial["fact_table"]},
+        "tool_calls": [*market["tool_calls"], *financial["tool_calls"], *publications["tool_calls"],
+                       *(call for extra in extras for call in extra["tool_calls"])],
+        "fact_table": {**market["fact_table"], **financial["fact_table"], **(
+            {"extra_tools_gt": {tool: rows for extra in extras
+                                for tool, rows in extra["fact_table"]["extra_tools_gt"].items()}}
+            if extras else {}
+        )},
         "visible_publications": publications["visible_publications"],
         "mandatory_items": fact_table.get("mandatory_items", []),
         "numeric_sentences": [{"id": row["id"], "text": _sentence_text(row)} for row in numeric_sentences],
@@ -642,17 +723,31 @@ _VERDICT_TASKS = {
 _TRACK_A_PRIORITY = ("NA", "MISSING", "PASS", "FAIL")
 
 
-def _merge_sentence_verdicts(identifier: str, verdicts: list[Record]) -> Record:
+def _unsupported_claim(error: Record) -> str:
+    value = error.get("value")
+    return "".join(str(value if value not in (None, "") else error.get("quote") or "").split())
+
+
+def _merge_sentence_verdicts(identifier: str, verdicts: list[Record], *, extra_reviewed: bool = False) -> Record:
     if not verdicts:
         return {"id": identifier, "verdict": _MISSING_VERDICT}
     errors = [error for row in verdicts for error in row.get("errors", [])]
     verified = any(row["verdict"] == "OK" for row in verdicts) or any(
         error["label"] != "UNSUPPORTED_HALLUCINATION" for error in errors
     )
+    # Different shards can support different claims in the same sentence.
+    unsupported = set.intersection(*(
+        {_unsupported_claim(error) for error in row.get("errors", [])
+         if error["label"] == "UNSUPPORTED_HALLUCINATION"}
+        for row in verdicts
+    )) if extra_reviewed else set()
     unique = {}
     for error in errors:
-        if verified and error["label"] == "UNSUPPORTED_HALLUCINATION":
-            continue
+        if error["label"] == "UNSUPPORTED_HALLUCINATION":
+            if (extra_reviewed and _unsupported_claim(error) not in unsupported) or (
+                not extra_reviewed and verified
+            ):
+                continue
         # The explanation and evidence may differ for the same reported claim.
         key = tuple(" ".join(str(error.get(field) or "").split()) for field in ("label", "value", "quote"))
         unique.setdefault(key, error)
@@ -669,6 +764,7 @@ def merge_shard_verdicts(
     indexed = {section: defaultdict(list) for section in _VERDICT_TASKS}
     contradictions = []
     warnings = []
+    extra_reviewed = set()
     for shard in shard_verdicts:
         parsed = shard["parsed"]
         if shard["shard_id"] == "contradictions":
@@ -678,6 +774,8 @@ def merge_shard_verdicts(
             for row in parsed.get(section, []):
                 if row[verdict_key] != _MISSING_VERDICT:
                     indexed[section][row[key]].append(row)
+                    if section == "track_b" and shard["shard_id"].startswith("extra:"):
+                        extra_reviewed.add(row[key])
 
     result = {"self_contradictions": contradictions, "warnings": warnings}
     for section, tasks in zip(_VERDICT_TASKS, (mandatory_items, numeric_sentences, pending_followup_checks), strict=True):
@@ -689,7 +787,7 @@ def merge_shard_verdicts(
             if not verdicts:
                 warnings.append({"code": _MISSING_VERDICT, "section": section, key: identifier})
             if section == "track_b":
-                row = _merge_sentence_verdicts(identifier, verdicts)
+                row = _merge_sentence_verdicts(identifier, verdicts, extra_reviewed=identifier in extra_reviewed)
             elif section == "track_a" and verdicts:
                 row = max(verdicts, key=lambda row: _TRACK_A_PRIORITY.index(row["status"]))
             elif verdicts:

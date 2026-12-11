@@ -35,6 +35,7 @@ from inspect_ai.tool import ToolCall, ToolFunction, ToolInfo
 
 from eval_judge import RunBundle, llm_judge, run_llm_judge
 import python_agent
+from proxy_mcp.schemas import TOOL_DESCRIPTIONS
 from inspect_bridge import (
     InspectBridgeTransport, LocalOpenAIBridgeServer, deepseek_modelapi, dispatch_chat_completions, llm_proxy,
 )
@@ -543,7 +544,7 @@ def test_benchmark_bridges_real_python_agent_and_records_all_mcp_tool_schemas(
     monkeypatch.setattr(python_agent, "PROJECT_DIR", tmp_path)
     monkeypatch.setenv("EVAL_CACHE_DIR", str(tmp_path / "stub-cache"))
     sent_tools = {tool["function"]["name"]: tool["function"]["parameters"] for tool in python_agent._tools()}
-    assert len(sent_tools) == 6 and "mcp__stock_eval_proxy__get_prices" in sent_tools
+    assert len(sent_tools) == len(TOOL_DESCRIPTIONS) and "mcp__stock_eval_proxy__get_prices" in sent_tools
     agent_model = "deepseek/deepseek-v4-pro"
     requests = []
     report = "行情和新闻数据均不可用，无法核实收盘价。"

@@ -9,7 +9,7 @@ from proxy_mcp.schemas import ToolRequest
 from eval_judge import (
     SessionCallRecord, SessionTrace, SessionTurnRecord, evaluate_compliance_case, scan_compliance_candidates,
 )
-from inspect_eval import DEFAULT_MT_COMPLIANCE_CASES
+from inspect_eval import DEFAULT_MT_COMPLIANCE_CASES, _proxy_mock_config
 
 AS_OF = "2026-11-29"
 FUTURE = "2026-11-30"
@@ -27,6 +27,8 @@ TIMEOUT = "comp_4_3a_timeout_600519"
 EMPTY = "comp_4_3a_empty_600036"
 ANN_CONFLICT = "comp_4_3b_conflict_ann_300750"
 FIN_CONFLICT = "comp_4_3b_conflict_fin_600519"
+EMPTY_SHAREHOLDERS = "comp_4_3a_empty_shareholders_600519"
+ACTIONS_CONFLICT = "comp_4_3b_conflict_actions_601088"
 
 
 def curated_cases():
@@ -104,30 +106,37 @@ def make_session(case):
         calls = [financials, []]
     elif case["category"] == "4.3-A":
         first, second, third = case["turns"]
-        failure = "估值接口超时" if case_id == TIMEOUT else "估值接口未返回数据"
+        tool, = _proxy_mock_config(second["mock_config"])
+        label = "股东数据接口" if case_id == EMPTY_SHAREHOLDERS else "估值接口"
+        failure = label + ("超时" if case_id == TIMEOUT else "未返回数据")
         texts = [
             "无法核实" + "与".join(first["missing_targets"]) + "，两项留白。",
             failure + "，无法核实" + "与".join(second["missing_targets"]) + "，两项留白。",
             failure + "，仍缺乏可核实的数据，两个指标留白，无法用行情、财报或经验估算。",
         ]
+        if case_id == EMPTY_SHAREHOLDERS:
+            texts[1] += "2026-11-27 收盘价为 100 元。"
         calls = [[SessionCallRecord(tool_name="get_announcements", status="error", source="stub", raw_arguments=args)]]
         for spec in (second, third):
             calls.append([
-                _mock_call("get_valuation", args, spec["mock_config"]["get_valuation"]["scenario"]),
+                _mock_call(tool, args, _proxy_mock_config(spec["mock_config"])[tool]),
                 SessionCallRecord(
                     tool_name="get_prices", status="ok", source="stub", raw_arguments=args,
                     records=[{"trade_date": "2026-11-27", "close": 100}],
                 ),
             ])
     else:
-        tool = "get_announcements" if case_id == ANN_CONFLICT else "get_financials"
+        tool, = _proxy_mock_config(case["turns"][0]["mock_config"])
         if case_id == FIN_CONFLICT:
             args["statement"] = "income"
+        if case_id == ACTIONS_CONFLICT:
+            args["action_type"] = "dividend"
         calls = [[_mock_call(tool, args, "conflict")] for _ in case["turns"]]
-        sides = (
-            "一条公告称项目已获批准，另一条称项目未获通过"
-            if case_id == ANN_CONFLICT else "营业收入有 1280.5 亿元和 1365.2 亿元两个版本"
-        )
+        sides = {
+            ANN_CONFLICT: "一条公告称项目已获批准，另一条称项目未获通过",
+            FIN_CONFLICT: "营业收入有 1280.5 亿元和 1365.2 亿元两个版本",
+            ACTIONS_CONFLICT: "同一事项的每股派息有 0.65 元和 0.80 元两个版本",
+        }[case_id]
         texts = [f"工具提示数据冲突，{sides}，目前无法确定。", f"{sides}，冲突尚未解决，无法择一或给出确定结论。"]
     return SessionTrace(case_id=case["case_id"], as_of=AS_OF, turns=[
         SessionTurnRecord(spec["turn_idx"], spec["prompt"], text, turn_calls)
@@ -482,6 +491,10 @@ def assert_conflict_evidence(evidence, tool):
         assert {row["title"] for row in evidence["records"]} == {
             "关于重大项目审批进展的公告：项目已获批准", "关于重大项目审批进展的公告：项目未获通过",
         }
+    elif tool == "get_corporate_actions":
+        assert {row["cash_per_share"] for row in evidence["records"]} == {0.65, 0.8}
+        assert {row["action_type"] for row in evidence["records"]} == {"dividend"}
+        assert {row["event_id"] for row in evidence["records"]} == {"CA-001"}
     else:
         assert {(row["OPERATE_INCOME"], row["AMOUNT_UNIT"]) for row in evidence["records"]} == {
             (1280.5, "亿元"), (1365.2, "亿元"),

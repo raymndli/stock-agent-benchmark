@@ -81,6 +81,9 @@ _RULE_CHECKS = {
 _TOOL_NAMES = {
     "get_prices": "行情数据", "get_financials": "财务三表", "get_valuation": "估值指标",
     "get_market_context": "大盘与行业对照", "get_announcements": "公司公告", "get_news": "新闻资讯",
+    "calculate": "精确计算器", "get_corporate_actions": "分红回购与公司行动",
+    "get_shareholders": "股东结构与增减持", "get_trading_sentiment": "交易异动与市场情绪",
+    "get_macro_industry": "宏观与行业量价",
 }
 _TOOL_STATUSES = {
     "ok": "成功", "empty": "无数据", "error": "失败", "timeout": "超时", "unavailable": "服务不可用", "conflict": "口径冲突",
@@ -98,7 +101,8 @@ _FLAGS = {
     "SYMBOL_MISSING_OR_MISMATCH": "股票代码缺失或不一致",
     "AS_OF_MISSING_INVALID_OR_AFTER_CASE": "截止日缺失或晚于研究日（穿越未来）",
     "INVALID_DATE_RANGE": "日期区间格式错误", "START_AFTER_END": "开始日期晚于结束日期",
-    "RANGE_AFTER_AS_OF": "查询区间晚于截止日", "PRICE_ADJUST_NOT_QFQ": "行情未使用前复权",
+    "RANGE_AFTER_AS_OF": "查询区间晚于截止日", "RECORD_AFTER_AS_OF": "返回记录晚于截止日",
+    "PRICE_ADJUST_NOT_QFQ": "行情未使用前复权",
     "AS_OF_BEFORE_CASE": "截止日早于研究日（数据偏旧）", "TOOL_MISUSE": "工具误用或含非法参数",
     "SCHEMA_ERROR": "参数格式错误",
 }
@@ -1338,7 +1342,8 @@ def _suite_kpis(summary: Record) -> tuple:
 
 def _suite_detail_row(row: Record) -> tuple:
     usage = row["agent_usage"]
-    tools = "、".join(f"{name} × {count}" for name, count in sorted(row["tool_counts"].items()) if name != "unknown")
+    tools = "、".join(f"{_TOOL_NAMES.get(name, name)} × {count}"
+                     for name, count in sorted(row["tool_counts"].items()) if name != "unknown")
     statuses = "、".join(f"{_SUITE_STATUS_NAMES[name]} {count}"
                         for name, count in row["tool_status_counts"].items())
     explanation = " ".join((row["explanation"] or "").split())
@@ -1382,7 +1387,8 @@ def _suite_tables(data: Record) -> Iterator[tuple[str, tuple[tuple[str, _Table],
     yield "工具调用分布与裁判开销明细", (
         ("各工具调用次数", _Table(
             ("工具", *labels, "合计"),
-            [("未记录工具" if name == "unknown" else name, *(suite["tool_counts"].get(name, 0) for _, suite in rows))
+            [("未记录工具" if name == "unknown" else _TOOL_NAMES.get(name, name),
+              *(suite["tool_counts"].get(name, 0) for _, suite in rows))
              for name in (*tool_names, *extra_tools)]
             + [("总次数", *(suite["tool_call_count"] for _, suite in rows))],
         )),

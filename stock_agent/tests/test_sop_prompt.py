@@ -299,7 +299,8 @@ def test_multiturn_addon_covers_required_rules(multiturn_addon, required):
     ),
     pytest.param(
         ("双层工具路由", "内圈核心精算工具", "使用 `tool_search` 按需搜索并调用",
-         "外部实时 MCP 不支持历史截断", "显式传入 `symbol` 与统一的 `as_of`",
+         "外部实时 MCP 不支持历史截断", "显式传入 `as_of`",
+         "支持仅传 `as_of` 与 `query`，按需附带 `symbol`", "`calculate` 无需传入 `symbol` 或 `as_of`",
          "优先复用本会话已有数据", "如实说明缺失及其影响"),
         id="tool_routing_and_cutoff",
     ),

@@ -12,7 +12,12 @@
         "get_news": "direct",
         "get_announcements": "direct",
         "get_valuation": "direct",
-        "get_market_context": "direct"
+        "get_market_context": "direct",
+        "calculate": "direct",
+        "get_corporate_actions": "direct",
+        "get_shareholders": "direct",
+        "get_trading_sentiment": "direct",
+        "get_macro_industry": "direct"
       }
     }
   }

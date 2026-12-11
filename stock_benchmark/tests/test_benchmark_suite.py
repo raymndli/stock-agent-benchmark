@@ -144,7 +144,7 @@ def test_suite_forwards_options_and_output_directories(baseline_cases, tmp_path,
     common = {"provider_mode": "stub", "timeout_seconds": 19.5, "bridge_model": False}
     pi_options = {
         "model": "deepseek/custom", "thinking": "medium", "pi_bin": tmp_path / "fake-pi",
-        "enable_external_mcp": True, "strict_as_of": True,
+        "enable_external_mcp": True, "strict_as_of": True, "proxy_tools": ("get_prices", "calculate"),
     }
     grader_options = {
         "judge_model": "custom-judge", "judge_thinking": "high", "no_llm": True,

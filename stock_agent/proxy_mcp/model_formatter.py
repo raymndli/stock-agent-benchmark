@@ -8,7 +8,7 @@ from pydantic import JsonValue
 
 from .as_of_filter import WITHHELD_FINANCIAL_FIELDS
 from .enrichment import INDUSTRY_BENCHMARK_FIELDS, split_valuation_records
-from .schemas import Record, ToolName, ToolResponse
+from .schemas import SUPPLEMENTAL_DATA_TOOLS, Record, ToolName, ToolResponse
 
 _STATEMENTS = ("income", "balance", "cashflow", "other")
 _FINANCIAL_METADATA = (
@@ -25,11 +25,33 @@ _VALUATION_FIELDS = (
 )
 _BENCHMARK_FIELDS = ["index_code", "index_name", "trade_date", "close", "open", "high", "low", "volume", "amount"]
 _PUBLICATION_BODY_FIELDS = ("summary", "content", "snippet")
+_DAILY_TABLE_FIELDS = {
+    "get_prices": _PRICE_FIELDS,
+    "calculate": ("expression", "exact", "rounded", "precision"),
+    "get_corporate_actions": (
+        "event_date", "action_type", "symbol", "cash_dividend", "cash_per_share", "cash_per_ten_shares",
+        "bonus_share", "rights_issue", "adjust_factor", "repurchased_shares", "repurchase_amount", "granted_shares",
+        "grant_price", "title", "summary", "event_id",
+    ),
+    "get_shareholders": (
+        "event_date", "report_date", "scope", "symbol", "holder_name", "holder_count", "holding_ratio", "holding_pct",
+        "holding_shares", "change_shares", "trade_shares",
+    ),
+    "get_trading_sentiment": (
+        "trade_date", "mode", "symbol", "reason", "net_buy", "net_buy_amount", "buy_amount", "sell_amount",
+        "consecutive_limit_days", "rank", "hot_value", "change_pct",
+    ),
+    "get_macro_industry": ("period_date", "indicator", "value", "unit", "yoy", "symbol"),
+}
 
 
 def format_tool_response_for_model(tool_name: ToolName, response: ToolResponse) -> str:
     """Show warnings and summary first, followed by the tool's record view."""
-    lines = [f"status: {response.status}", f"source: {response.source}", f"as_of: {response.as_of}"]
+    lines = [f"status: {response.status}"]
+    if tool_name not in SUPPLEMENTAL_DATA_TOOLS or not response.meta.mock_mode:
+        lines.append(f"source: {response.source}")
+    if tool_name != "calculate":
+        lines.append(f"as_of: {response.as_of}")
     if response.warnings:
         lines.append("warnings:")
         lines.extend(f"- {warning}" for warning in response.warnings)
@@ -46,8 +68,8 @@ def format_tool_response_for_model(tool_name: ToolName, response: ToolResponse) 
         lines.extend(_market_context_entries(response.records))
     elif tool_name == "get_valuation":
         lines.extend(_valuation_entries(response.records))
-    elif tool_name == "get_prices":
-        lines.extend(_daily_table(response.records, _PRICE_FIELDS))
+    elif tool_name in _DAILY_TABLE_FIELDS:
+        lines.extend(_daily_table(response.records, _DAILY_TABLE_FIELDS[tool_name]))
     else:
         lines.extend(_publication_entries(response.records))
     return "\n".join(lines)

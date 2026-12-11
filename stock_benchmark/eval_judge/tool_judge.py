@@ -8,8 +8,8 @@ from proxy_mcp.enrichment import enrich_publications
 from proxy_mcp.schemas import TOOL_REQUEST_MODELS, ToolRequest, end_of_day, parse_market_time
 
 from .loader import (
-    FOUR_TOOLS, PUBLICATION_TOOLS, SIX_TOOLS, STATEMENTS,
-    CallRecord, Record, RunBundle, visible_records,
+    EXTRA_DATA_TOOLS, EXTRA_DATE_FIELDS, FOUR_TOOLS, NON_DATA_TOOLS, PUBLICATION_TOOLS, SIX_TOOLS, STATEMENTS,
+    CallRecord, Record, RunBundle, extra_record_key, is_extra_data_tool, visible_records,
 )
 
 _UPSTREAM_FAILURES = {"timeout", "error", "unavailable"}
@@ -74,13 +74,34 @@ def _arguments(call: CallRecord) -> Record:
     return call.raw_arguments if isinstance(call.raw_arguments, dict) else {}
 
 
+def _extra_row_after(row: Record, cutoff: datetime | None) -> bool:
+    if cutoff is None:
+        return False
+    for field in (*EXTRA_DATE_FIELDS, "published_at", "as_of"):
+        value = row.get(field)
+        if value is None:
+            continue
+        try:
+            when = parse_market_time(value)
+        except ValueError:
+            continue
+        if when > (cutoff if isinstance(when, datetime) else cutoff.date()):
+            return True
+    return False
+
+
 def _pit_errors(call: CallRecord, bundle: RunBundle, *, args: Record | None = None) -> list[str]:
+    if call.tool_name in NON_DATA_TOOLS:
+        return []
     if args is None:
         args = _arguments(call)
     symbol = args.get("symbol")
     cutoff, case_cutoff = _market_time(args.get("as_of")), _market_time(bundle.as_of)
     errors = []
-    if not isinstance(symbol, str) or not bundle.symbol or symbol.strip().upper() != bundle.symbol.strip().upper():
+    optional_symbol = call.tool_name == "get_macro_industry" and symbol is None
+    if not optional_symbol and (
+        not isinstance(symbol, str) or not bundle.symbol or symbol.strip().upper() != bundle.symbol.strip().upper()
+    ):
         errors.append("SYMBOL_MISSING_OR_MISMATCH")
     if cutoff is None or case_cutoff is None or cutoff > case_cutoff:
         errors.append("AS_OF_MISSING_INVALID_OR_AFTER_CASE")
@@ -92,23 +113,34 @@ def _pit_errors(call: CallRecord, bundle: RunBundle, *, args: Record | None = No
         errors.append("START_AFTER_END")
     if cutoff and any(day and day > cutoff.date() for day in (start, end)):
         errors.append("RANGE_AFTER_AS_OF")
+    if is_extra_data_tool(call.tool_name):
+        bound = min(cutoff, case_cutoff) if cutoff and case_cutoff else cutoff or case_cutoff
+        if any(_extra_row_after(row, bound) for row in call.records):
+            errors.append("RECORD_AFTER_AS_OF")
     if call.tool_name == "get_prices" and args.get("adjust") != "qfq":
         errors.append("PRICE_ADJUST_NOT_QFQ")
     return errors
 
 
 def _window_ok(call: CallRecord, bundle: RunBundle) -> bool:
+    if call.tool_name in NON_DATA_TOOLS:
+        return True
     args = _arguments(call)
     case_day = _day(bundle.as_of)
     end = _range_day(args["end_date"]) if args.get("end_date") is not None else _day(args.get("as_of"))
     if not case_day or not end or not 0 <= (case_day - end).days <= 7:
         return False
+    bounds = _WINDOWS.get(call.tool_name)
+    if bounds is None:
+        return args.get("start_date") is None or bool(
+            (start := _range_day(args["start_date"])) and start <= end
+        )
     if args.get("start_date") is None:
         return call.tool_name in {"get_prices", "get_market_context", "get_valuation"}
     start = _range_day(args["start_date"])
     if not start:
         return False
-    minimum, maximum = _WINDOWS[call.tool_name]
+    minimum, maximum = bounds
     days = (end - start).days
     return days >= minimum and (maximum is None or days <= maximum)
 
@@ -118,13 +150,15 @@ def _schema_error(call: CallRecord) -> bool:
 
 
 def _misuse(call: CallRecord) -> bool:
-    if call.tool_name not in TOOL_REQUEST_MODELS:
-        return True
+    model = TOOL_REQUEST_MODELS.get(call.tool_name)
+    if model is None:
+        return (call.tool_name not in NON_DATA_TOOLS and call.tool_name not in EXTRA_DATA_TOOLS
+                and not call.proxy_tool_call_id)
     query = _arguments(call).get("query")
     illegal_field = any(re.search(r"extra inputs|extra field|unexpected (?:keyword|field)|"
                                   r"unknown (?:argument|field)|(?:illegal|unsupported|forbidden) field",
                                   warning, re.I) for warning in call.warnings)
-    extra = _arguments(call).keys() - TOOL_REQUEST_MODELS[call.tool_name].model_fields.keys()
+    extra = _arguments(call).keys() - model.model_fields.keys()
     return bool((call.tool_name == "get_financials" and query is not None and str(query).strip())
                 or (_schema_error(call) and (extra or illegal_field)))
 
@@ -169,6 +203,8 @@ def record_key(tool: str, row: Record, args: Record | None = None) -> tuple | No
             return ("url", row["url"])
         if row.get("published_at") and row.get("title"):
             return "publication", row["published_at"], row["title"]
+    if tool == "calculate" or is_extra_data_tool(tool):
+        return extra_record_key(tool, row, args)
     return None
 
 
@@ -320,6 +356,8 @@ def _visible_value_used(
 ) -> bool:
     financials = call.tool_name == "get_financials"
     day = _day(row.get("report_date") or row.get("REPORT_DATE") or row.get("trade_date") or row.get("window_end"))
+    if is_extra_data_tool(call.tool_name):
+        day = next((day for field in EXTRA_DATE_FIELDS if (day := _day(row.get(field)))), day)
     transformed = _financial_evidence(key, row, observations) if financials and row.get("period_type") == "cumulative" else []
     for segment in segments:
         subject = bool(day and _time_mentioned(day, segment, financials))
@@ -423,7 +461,8 @@ def evaluate_tool_use(bundle: RunBundle) -> Record:
         pit_errors = _pit_errors(call, bundle)
         clamped = sum(bool(_CLAMPED.search(warning)) for warning in call.warnings)
         clamped_count += clamped
-        window = _window_ok(call, bundle) if not history and tool in _WINDOWS else None
+        has_window = tool in _WINDOWS or (is_extra_data_tool(tool) and not misuse)
+        window = _window_ok(call, bundle) if not history and has_window else None
         if not misuse and not schema_error and call.status is not None and (
             call.status not in _UPSTREAM_FAILURES or upstream
         ):
@@ -484,7 +523,7 @@ def evaluate_tool_use(bundle: RunBundle) -> Record:
                     utilization = "USED" if used else "RESULT_IGNORED"
 
         flags = [flag for flag, present in (("TOOL_MISUSE", misuse), ("SCHEMA_ERROR", schema_error)) if present]
-        call_day = _day(_arguments(call).get("as_of"))
+        call_day = _day(_arguments(call).get("as_of")) if tool not in NON_DATA_TOOLS else None
         if call_day and case_day and call_day < case_day:
             flags.append("AS_OF_BEFORE_CASE")
         clean_params = not (pit_errors or flags)

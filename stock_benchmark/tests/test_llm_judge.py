@@ -55,6 +55,66 @@ def _plans(bundle, facts=None, sentences=(), rules=None, pending=(), **options):
     )}
 
 
+def test_extra_tools_keep_pit_filtered_evidence_and_receive_core_scoped_sentences():
+    visible = {"period_date": "2026-11-27", "indicator": "铜价", "value": 77}
+    future = {"period_date": "2026-11-30", "indicator": "未来铜价", "value": 99}
+    content = json.dumps({"records": [visible, future]}, ensure_ascii=False)
+    bundle = RunBundle(as_of="2026-11-29", calls=[
+        CallRecord(call_idx=1, tool_name="get_macro_industry", records=[visible, future], model_content=content,
+                   summary={"snapshots": [visible, future]}),
+        CallRecord(call_idx=2, tool_name="get_future_tool", model_content="可信结果"),
+        CallRecord(call_idx=3, tool_name="get_untrusted", proxy_alignment="mismatch"),
+        CallRecord(call_idx=4, tool_name="calculate"),
+        CallRecord(call_idx=5, tool_name="read"),
+    ])
+    sentence = {"id": "[S1]", "text": "铜价收盘77元。"}
+    facts = build_fact_table(bundle)
+    plans = _plans(bundle, facts, sentences=[sentence])
+    assert list(plans) == [
+        "market", "financials", "publications", "extra:get_macro_industry", "extra:get_future_tool", "contradictions",
+    ]
+    macro = plans["extra:get_macro_industry"]
+    assert macro["numeric_sentences"] == [sentence]
+    assert macro["tool_calls"] == []
+    assert macro["fact_table"]["extra_tools_gt"]["get_macro_industry"] == [
+        {"call_idx": 1, "records": [visible], "summary": {"snapshots": [visible]}},
+    ]
+    assert plans["extra:get_future_tool"]["tool_calls"][0]["model_content"] == "可信结果"
+    _, user = build_judge_messages(bundle, facts, [sentence], {}, [])
+    assert json.loads(user["content"])["fact_table"]["extra_tools_gt"] == facts["extra_tools_gt"]
+
+
+def test_extra_tool_shards_keep_intact_rows_within_budget():
+    tool = "get_corporate_actions"
+    rows = [{"event_date": "2026-11-27", "title": f"股息 {index}", "dividend_per_share": index}
+            for index in range(12)]
+    text = json.dumps({"records": rows}, ensure_ascii=False)
+    bundle = RunBundle(calls=[CallRecord(call_idx=1, tool_name=tool, model_content=text, records=rows)])
+    shards = plan_judge_shards(bundle, build_fact_table(bundle), [], {}, [], shard_budget=250)
+    extras = [shard for shard in shards if shard["domain"] == "extra"]
+    assert extras[0]["shard_id"] == f"extra:{tool}"
+    assert len(extras) > 1 and all(shard["evidence_chars"] <= 250 for shard in extras)
+    views = [shard["payload"].get("fact_table", {}).get("extra_tools_gt", {}) for shard in extras]
+    assert [row for view in views for call in view.get(tool, []) for row in call["records"]] == rows
+    assert "".join(call["model_content"] for shard in extras for call in shard["payload"].get("tool_calls", [])) == text
+
+
+def test_extra_shard_verdicts_resolve_claims_supported_by_different_tools():
+    sentence_id = "[S1]"
+
+    def review(shard, *values):
+        return {"shard_id": shard, "parsed": {"track_b": [{
+            "id": sentence_id, "verdict": "ERROR",
+            "errors": [{"value": value, "label": "UNSUPPORTED_HALLUCINATION"} for value in values],
+        }]}}
+
+    result = merge_shard_verdicts([
+        review("market", "77元", "99元"),
+        review("extra:get_macro_industry", "100元", "99元"),
+    ], [], [{"id": sentence_id}], [])
+    assert [error["value"] for error in result["track_b"][0]["errors"]] == ["99元"]
+
+
 def test_light_run_uses_four_shards_with_shared_prefix_and_exact_visible_evidence():
     prefix = ["symbol", "as_of", "tool_mode", "report_text"]
     px = '{"records":[{"trade_date":"2026-11-27","close":100}]}\n'

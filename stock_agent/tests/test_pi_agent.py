@@ -9,7 +9,8 @@ from types import MappingProxyType
 import pytest
 
 import pi_agent
-from pi_agent import PiStockSession, build_pi_command, build_pi_env, resolve_provider_mode
+from pi_agent import CORE_SIX_PROXY_TOOLS, PiStockSession, build_pi_command, build_pi_env, resolve_provider_mode
+from proxy_mcp.schemas import CORE_SIX_TOOLS
 
 
 def test_environment_precedence_and_stock_defaults(tmp_path, monkeypatch):
@@ -99,10 +100,23 @@ def test_build_pi_command_proxy_only_without_project_skills():
     ]
     assert "--no-skills" in command and "--skill" not in command
     assert command[command.index("--tools") + 1].split(",") == [
-        "read", "mcp__stock_eval_proxy__get_prices", "mcp__stock_eval_proxy__get_financials",
-        "mcp__stock_eval_proxy__get_news", "mcp__stock_eval_proxy__get_announcements",
-        "mcp__stock_eval_proxy__get_valuation", "mcp__stock_eval_proxy__get_market_context",
+        "read", *CORE_SIX_PROXY_TOOLS, "mcp__stock_eval_proxy__calculate", "mcp__stock_eval_proxy__get_corporate_actions",
+        "mcp__stock_eval_proxy__get_shareholders", "mcp__stock_eval_proxy__get_trading_sentiment",
+        "mcp__stock_eval_proxy__get_macro_industry",
     ]
+
+
+@pytest.mark.parametrize("proxy_tools", [CORE_SIX_TOOLS, CORE_SIX_PROXY_TOOLS, ()])
+def test_proxy_only_tool_whitelist(proxy_tools, tmp_path):
+    expected = ",".join(("read", *CORE_SIX_PROXY_TOOLS)) if proxy_tools else "read"
+    options = dict(enable_external_mcp=False, proxy_tools=proxy_tools, session_dir=tmp_path)
+    for command in (build_pi_command(**options), PiStockSession(**options)._command):
+        assert command[command.index("--tools") + 1] == expected
+
+
+def test_proxy_only_whitelist_rejects_tool_patterns():
+    with pytest.raises(ValueError, match="Unknown stock proxy tool"):
+        build_pi_command(enable_external_mcp=False, proxy_tools=["get_prices,mcp__*"])
 
 
 def test_build_pi_command_rpc_and_tui_options(tmp_path):

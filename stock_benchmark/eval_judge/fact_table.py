@@ -13,11 +13,12 @@ from decimal import Decimal, ROUND_HALF_UP
 from proxy_mcp.enrichment import enrich_publications
 from proxy_mcp.schemas import ToolRequest
 
-from .loader import PUBLICATION_TOOLS, STATEMENTS, CallRecord, Record, RunBundle, visible_records
+from .loader import PUBLICATION_TOOLS, STATEMENTS, CallRecord, Record, RunBundle, is_extra_data_tool, visible_records
 from .session_trace import SessionTrace
 from .tool_judge import (
     _AMOUNT_SCALE, _METRIC_LABELS, _NUMBER, _RATIO_FIELDS, _UNIT, _SYMBOL_TOKEN, _UPSTREAM_FAILURES,
-    _day, _decimal, _market_time, _numeric_tokens, _pit_errors, _range_day, _rounds_to, _time_mentioned, record_key,
+    _day, _decimal, _extra_row_after, _market_time, _numeric_tokens, _pit_errors, _range_day, _rounds_to,
+    _time_mentioned, record_key,
 )
 
 _WEEKDAYS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -475,17 +476,61 @@ def _mandatory_items(tool_mode: str, financial_sector: bool) -> list[Record]:
     return [{"item_id": key, "description": label} for key, label in common]
 
 
+def _extra_visible_records(call: CallRecord) -> list[Record]:
+    visible = _evidence_records(call)
+    empty = re.search(r'(?:"records"\s*:|^records:)\s*\[\s*\]', call.model_content or "", re.M)
+    if not visible and not empty and not call.truncated and call.proxy_alignment == "aligned":
+        return call.records
+    return visible
+
+
+def _filter_extra_evidence(value, cutoff):
+    if isinstance(value, dict):
+        if _extra_row_after(value, cutoff):
+            return None
+        return {key: kept for key, child in value.items()
+                if (kept := _filter_extra_evidence(child, cutoff)) is not None or child is None}
+    if isinstance(value, list):
+        return [kept for child in value
+                if (kept := _filter_extra_evidence(child, cutoff)) is not None or child is None]
+    return value
+
+
+def _extra_tool_call(bundle: RunBundle, call: CallRecord) -> tuple[Record, str | None]:
+    cutoffs = [_market_time(value) for value in (bundle.as_of, _args(call).get("as_of"))]
+    cutoff = min((instant for instant in cutoffs if instant is not None), default=None)
+    visible = _extra_visible_records(call)
+    records = _filter_extra_evidence(visible, cutoff)
+    summary = _filter_extra_evidence(call.summary, cutoff)
+    content = call.model_content
+    if records != visible or summary != call.summary or _filter_extra_evidence(call.records, cutoff) != call.records:
+        content = None
+    return {"call_idx": call.call_idx, "records": records, "summary": summary}, content
+
+
+def _extra_tools_gt(bundle: RunBundle, calls: Sequence[CallRecord]) -> dict[str, list[Record]]:
+    extras: dict[str, list[Record]] = {}
+    for call in calls:
+        if is_extra_data_tool(call.tool_name):
+            facts, _ = _extra_tool_call(bundle, call)
+            extras.setdefault(call.tool_name, []).append(facts)
+    return extras
+
+
 def build_fact_table(bundle: RunBundle) -> Record:
     """Build facts from the tool evidence available to the report writer."""
     calls = [call for call in bundle.calls if _trusted(bundle, call)]
     prices, market, valuation = _market_facts(bundle, calls)
     financials, financial_sector = _financial_facts(bundle, calls)
-    return {
+    facts = {
         "case_id": bundle.case_id, "symbol": bundle.symbol, "as_of": bundle.as_of, "tool_mode": bundle.tool_mode,
         "is_financial_sector": financial_sector, "prices_gt": prices, "market_context_gt": market,
         "valuation_gt": valuation, "financials_gt": financials, "derived_gt": _derived_facts(financials, financial_sector),
         "visible_publications": _publications(calls), "mandatory_items": _mandatory_items(bundle.tool_mode, financial_sector),
     }
+    if extras := _extra_tools_gt(bundle, calls):
+        facts["extra_tools_gt"] = extras
+    return facts
 
 
 def _stock_code(value: object) -> str:
@@ -525,12 +570,16 @@ def _symbol_bundle(bundle: RunBundle, symbol: str, *, fallback: str = "") -> Run
         explicit = [code for code in requested if code]
         if any(not _same_stock(code, symbol) for code in explicit):
             continue
-        visible = _evidence_records(call)
+        if call.tool_name == "get_macro_industry" and not explicit:
+            calls.append(call)
+            continue
+        extra = is_extra_data_tool(call.tool_name)
+        visible = _extra_visible_records(call) if extra else _evidence_records(call)
         summary = call.summary or {}
-        summary_rows = _summary_rows(summary)
+        summary_rows = [summary] if extra else _summary_rows(summary)
         codes = {_row_stock(row) for row in (*call.records, *visible, *summary_rows)} - {""}
         owns_call = bool(explicit) or (bool(codes) and all(_same_stock(code, symbol) for code in codes))
-        owns_call |= not codes and fallback == symbol
+        owns_call |= not codes and (extra or fallback == symbol)
         mixed = any(not _same_stock(code, symbol) for code in codes)
         if mixed or not owns_call:
             visible = [row for row in visible if _same_stock(_row_stock(row), symbol)]
@@ -539,7 +588,7 @@ def _symbol_bundle(bundle: RunBundle, symbol: str, *, fallback: str = "") -> Run
             # Rebuild evidence from the visible rows only. The original text and
             # summary could still contain data belonging to the other stock.
             call = replace(call, records=visible, summary=None, model_content=None)
-        if any(_future_evidence(row, cutoff) for row in (*visible, *summary_rows)):
+        if not extra and any(_future_evidence(row, cutoff) for row in (*visible, *summary_rows)):
             visible = [row for row in visible if not _future_evidence(row, cutoff)]
             call = replace(call, records=visible, summary=None, model_content=None)
         if call.tool_name == "get_financials" and any(
@@ -771,8 +820,16 @@ def build_multi_symbol_fact_table(
             raise ValueError("price_window requires ordered ISO dates")
         cutoff = _day(bundle.as_of)
         price_changes = _align_price_windows(by_symbol, start, min(end, cutoff) if cutoff else end)
-    return {"case_id": bundle.case_id, "as_of": bundle.as_of, "symbols": ordered, "by_symbol": by_symbol,
-            "cross_stock_gt": _cross_stock_facts(*by_symbol.values(), price_changes) if len(ordered) == 2 else {}}
+    facts = {"case_id": bundle.case_id, "as_of": bundle.as_of, "symbols": ordered, "by_symbol": by_symbol,
+             "cross_stock_gt": _cross_stock_facts(*by_symbol.values(), price_changes) if len(ordered) == 2 else {}}
+    extra_tools_gt: dict[str, list[Record]] = {}
+    for stock in by_symbol.values():
+        for tool, calls in stock.get("extra_tools_gt", {}).items():
+            collected = extra_tools_gt.setdefault(tool, [])
+            collected.extend(call for call in calls if call not in collected)
+    if extra_tools_gt:
+        facts["extra_tools_gt"] = extra_tools_gt
+    return facts
 
 
 def resolve_metric_truth(multi_facts: Record, metric_ref: str) -> Record | None:

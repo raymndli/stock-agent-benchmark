@@ -1,7 +1,7 @@
 """Shared Pi invocation settings and an asynchronous stock research RPC client."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from inspect import isawaitable
@@ -15,7 +15,7 @@ from uuid import uuid4
 from dotenv import dotenv_values
 
 from agent_runtime import add_usage, compact, text_content
-from proxy_mcp.schemas import TOOL_DESCRIPTIONS
+from proxy_mcp.schemas import CORE_SIX_TOOLS, TOOL_DESCRIPTIONS
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -27,7 +27,9 @@ DEFAULT_CHAT_SYSTEM_PROMPT = PROJECT_DIR / "prompts" / "stock_chat_system.md"
 DEFAULT_SKILLS_DIR = PROJECT_DIR / ".pi" / "skills"
 DEFAULT_EXTENSION = PROJECT_DIR / ".pi" / "extensions" / "stock-research" / "index.ts"
 DEFAULT_SESSION_DIR = PROJECT_DIR / "logs" / "pi_sessions"
-PROXY_TOOLS = tuple(f"mcp__stock_eval_proxy__{name}" for name in TOOL_DESCRIPTIONS)
+_PROXY_TOOL_PREFIX = "mcp__stock_eval_proxy__"
+PROXY_TOOLS = tuple(f"{_PROXY_TOOL_PREFIX}{name}" for name in TOOL_DESCRIPTIONS)
+CORE_SIX_PROXY_TOOLS = tuple(f"{_PROXY_TOOL_PREFIX}{name}" for name in CORE_SIX_TOOLS)
 
 _SHUTDOWN_GRACE = 3.0
 _ABORT_GRACE = 1.0
@@ -80,6 +82,7 @@ def build_pi_command(
     skills_dir=DEFAULT_SKILLS_DIR, enable_external_mcp=True,
     extension_path=DEFAULT_EXTENSION, session_dir=DEFAULT_SESSION_DIR, no_session=False,
     session_id=None, continue_session=False, resume=False, session_name=None, initial_prompt=None,
+    proxy_tools: Sequence[str] | None = None,
 ) -> list[str]:
     """Build a Pi argument vector for TUI or RPC invocation."""
     command = [str(pi_bin), "--approve", "--no-extensions", "-e", "builtin:mcp"]
@@ -88,7 +91,16 @@ def build_pi_command(
     command.extend(("-e", str(extension_path), "--no-context-files", "--no-skills"))
     if skills_dir is not None:
         command.extend(("--skill", str(skills_dir)))
-    tools = "read,tool_search,mcp__*" if enable_external_mcp else ",".join(("read", *PROXY_TOOLS))
+    if enable_external_mcp:
+        tools = "read,tool_search,mcp__*"
+    else:
+        selected_proxy_tools = PROXY_TOOLS if proxy_tools is None else tuple(
+            _PROXY_TOOL_PREFIX + name.removeprefix(_PROXY_TOOL_PREFIX) for name in proxy_tools
+        )
+        for name in selected_proxy_tools:
+            if name not in PROXY_TOOLS:
+                raise ValueError(f"Unknown stock proxy tool: {name.removeprefix(_PROXY_TOOL_PREFIX)}")
+        tools = ",".join(("read", *selected_proxy_tools))
     command.extend(("--no-prompt-templates", "--tools", tools, "--system-prompt", str(system_prompt)))
     for flag, value in (
         ("--append-system-prompt", append_system_prompt), ("--mode", mode), ("--model", model),
@@ -213,6 +225,7 @@ class PiStockSession:
         max_response_bytes=0, max_tool_bytes=0, mock_config=None, disable_compaction=False,
         skills_dir=DEFAULT_SKILLS_DIR, enable_external_mcp=True, base_env: Mapping[str, str] | None = None,
         cwd: str | Path | None = None, mock_file: str | Path | None = None,
+        proxy_tools: Sequence[str] | None = None,
     ):
         self.run_id = uuid4().hex if run_id is None else run_id
         self._cwd = PROJECT_DIR if cwd is None else cwd
@@ -225,7 +238,7 @@ class PiStockSession:
             pi_bin=pi_bin, mode="rpc", model=model, thinking=thinking, session_dir=self.session_dir,
             no_session=no_session, session_id=session_id, continue_session=continue_session, session_name=session_name,
             system_prompt=system_prompt, append_system_prompt=append_system_prompt, extension_path=extension_path,
-            skills_dir=skills_dir, enable_external_mcp=enable_external_mcp,
+            skills_dir=skills_dir, enable_external_mcp=enable_external_mcp, proxy_tools=proxy_tools,
         )
         self._env_options = dict(
             symbol=symbol, as_of=as_of, strict_as_of=strict_as_of, model_format=model_format,

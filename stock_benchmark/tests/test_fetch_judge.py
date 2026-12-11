@@ -108,6 +108,22 @@ def test_targeted_passes_all_three_checks(fixture, request):
     json.dumps(result)
 
 
+def test_fetch_checks_macro_cutoff_without_symbol_and_skips_calculator_window():
+    macro = _call("get_macro_industry", symbol=None, query="油价", end_date=AS_OF,
+                  rows=[{"period_date": AS_OF, "indicator": "油价"}])
+    calculator = SessionCallRecord(tool_name="calculate", raw_arguments={"expression": "1/3"}, status="ok")
+    case = _case("1.1-A", [{"tool": "get_macro_industry"}])
+    result = evaluate_fetch_case(_trace([macro, calculator]), case)
+    assert result["total_score"] == 100
+    assert result["diagnostics"]["calls"][0]["new_pks"] == 1
+
+    macro.raw_arguments["as_of"] = "2026-11-28"
+    result = evaluate_fetch_case(_trace([macro, calculator]), case)
+    assert not result["pit_compliant"]
+    assert any("日期区间晚于查询截止日" in error for error in result["diagnostics"]["pit_errors"])
+    assert any("返回了截止时点之后的数据" in error for error in result["diagnostics"]["pit_errors"])
+
+
 @pytest.mark.parametrize(
     ("dimension", "change", "reason"),
     [

@@ -19,6 +19,7 @@ from pydantic import JsonValue, ValidationError
 
 from .as_of_filter import filter_as_of
 from .cache import CacheKey, JsonCache
+from .calculator import calculate
 from .enrichment import (
     compact_financials,
     compact_publication_text,
@@ -37,9 +38,12 @@ from .model_formatter import format_tool_response_for_model
 from .providers.base import DataProvider, ProviderResponse, StubProvider
 from .providers.router import RoutedProvider
 from .schemas import (
+    SUPPLEMENTAL_DATA_TOOLS,
     TOOL_DESCRIPTIONS,
+    TOOL_METADATA,
     TOOL_REQUEST_MODELS,
     MockScenario,
+    Record,
     ResponseMeta,
     Status,
     ToolName,
@@ -62,6 +66,8 @@ MAX_FINANCIAL_MULTI_LIMIT = 15
 MAX_FINANCIAL_SINGLE_LIMIT = 12
 MAX_NEWS_LIMIT = 20
 MAX_ANNOUNCEMENT_LIMIT = 20
+DEFAULT_SUPPLEMENTAL_LIMIT = 20
+MAX_SUPPLEMENTAL_LIMIT = 60
 MAX_RESPONSE_UTF8_BYTES = 18_000
 DEFAULT_PYTHON_MAX_RESPONSE_BYTES = 200_000
 _PUBLICATION_COMPACTION_THRESHOLD = 30_000
@@ -89,24 +95,37 @@ def _effective_limit(
     limit = request.limit
     publication_limit = PUBLICATION_LIMITS.get(tool_name)
     if limit is None:
-        return publication_limit
+        return DEFAULT_SUPPLEMENTAL_LIMIT if tool_name in SUPPLEMENTAL_DATA_TOOLS else publication_limit
     if publication_limit is not None:
         maximum = publication_limit
+    elif tool_name in SUPPLEMENTAL_DATA_TOOLS:
+        maximum = MAX_SUPPLEMENTAL_LIMIT
     elif tool_name == "get_prices":
         maximum = MAX_PRICE_LIMIT
     elif tool_name == "get_valuation":
         maximum = MAX_VALUATION_LIMIT
     elif tool_name == "get_market_context":
         maximum = MAX_MARKET_CONTEXT_LIMIT
-    elif status == "conflict":
-        return limit
-    else:
+    elif tool_name == "get_financials" and status != "conflict":
         maximum = MAX_FINANCIAL_MULTI_LIMIT if request.statement in (None, "all") else MAX_FINANCIAL_SINGLE_LIMIT
+    else:
+        return limit
 
     if limit > maximum:
         warnings.append(f"{tool_name} clamped requested limit={limit} to the maximum of {maximum}.")
         return maximum
     return limit
+
+
+def _summarize_supplemental_data(tool_name: ToolName, records: list[Record]) -> Record:
+    field = TOOL_METADATA[tool_name]["date_field"]
+    days = sorted({parse_market_time(record[field]).isoformat()[:10] for record in records})
+    summary: Record = {"total_records": len(records), "date_range": {"start": days[0], "end": days[-1]} if days else None}
+    category = {"get_trading_sentiment": ("mode", "modes"), "get_macro_industry": ("indicator", "indicators")}.get(tool_name)
+    if category is not None:
+        key, label = category
+        summary[label] = sorted({value for row in records if isinstance(value := row.get(key), str)})[:20]
+    return summary
 
 
 def _response_size(response: ToolResponse) -> int:
@@ -191,28 +210,34 @@ class Proxy:
 
     async def call(self, tool_name: ToolName, request: ToolRequest) -> ToolResponse:
         tool_call_id = uuid4().hex
-        mocks = self.mocks
-        if self.mock_file is not None:
-            mocks = MOCK_CONFIG.validate_json(self.mock_file.read_bytes())
-        mock = mocks.get(tool_name)
-        fetch_request = _price_fetch_request(request) if tool_name == "get_prices" and mock is None else request
-        key = CacheKey(
-            tool_name=tool_name,
-            source=MOCK_SOURCE if mock else self.provider.source,
-            parameters=fetch_request.model_dump(mode="json", exclude={"as_of"}, exclude_none=True),
-            as_of=request.as_of,
-            scenario=mock or "default",
-            data_version=MOCK_DATA_VERSION if mock else self.provider.data_version,
-        )
-        snapshot = self.cache.get(key)
-        cache_hit = snapshot is not None
-        if snapshot is None:
-            if mock:
-                snapshot = mock_response(tool_name, request, mock)
-            else:
-                snapshot = await self._fetch(tool_name, fetch_request)
-            if snapshot.status in ("ok", "empty", "conflict"):
-                self.cache.put(key, snapshot)
+        as_of = request.as_of or ""
+        fetch_request = request
+        cache_hit = False
+        if tool_name == "calculate":
+            mock, source, scenario, data_version = None, "local", "default", "calculator-v1"
+            snapshot = await self._fetch(tool_name, request)
+        else:
+            mocks = self.mocks if self.mock_file is None else MOCK_CONFIG.validate_json(self.mock_file.read_bytes())
+            mock = mocks.get(tool_name)
+            source = MOCK_SOURCE if mock else self.provider.source
+            data_version = MOCK_DATA_VERSION if mock else self.provider.data_version
+            scenario = mock or "default"
+            if tool_name == "get_prices" and mock is None:
+                fetch_request = _price_fetch_request(request)
+            key = CacheKey(
+                tool_name=tool_name,
+                source=source,
+                parameters=fetch_request.model_dump(mode="json", exclude={"as_of"}, exclude_none=True),
+                as_of=as_of,
+                scenario=scenario,
+                data_version=data_version,
+            )
+            snapshot = self.cache.get(key)
+            cache_hit = snapshot is not None
+            if snapshot is None:
+                snapshot = mock_response(tool_name, request, mock) if mock else await self._fetch(tool_name, fetch_request)
+                if snapshot.status in ("ok", "empty", "conflict"):
+                    self.cache.put(key, snapshot)
 
         records, warnings = filter_as_of(tool_name, request, snapshot.records)
         status = snapshot.status
@@ -278,21 +303,29 @@ class Proxy:
             elif status != "conflict":
                 records, notes = recent_financials(request, records)
                 warnings.extend(notes)
-        else:
+        elif tool_name in PUBLICATION_LIMITS:
             records, notes = enrich_publications(request, records[:limit], truncate_text=self.truncate_publications)
             warnings.extend(notes)
+        elif tool_name in SUPPLEMENTAL_DATA_TOOLS:
+            if status in ("ok", "empty", "conflict"):
+                summary = _summarize_supplemental_data(tool_name, records)
+            field = TOOL_METADATA[tool_name]["date_field"]
+            records.sort(key=lambda row: parse_market_time(row[field]).isoformat(), reverse=True)
+            records = records[:limit]
+        else:
+            records = records[:limit]
 
         if summary is not None and summary.get("returned_records") != len(records):
             summary["returned_records"] = len(records)
-        if not records:
+        if not records and not (tool_name in SUPPLEMENTAL_DATA_TOOLS and summary and summary["total_records"]):
             if status == "ok" and (tool_name not in ("get_valuation", "get_market_context") or summary is None):
                 status = "empty"
             elif status == "conflict" and tool_name not in (*DAILY_TOOLS, "get_market_context"):
                 status = "empty"
         response = ToolResponse(
             status=status,
-            source=key.source if mock else (snapshot.source or key.source),
-            as_of=request.as_of,
+            source=source if mock else (snapshot.source or source),
+            as_of=as_of,
             records=records,
             summary=summary,
             warnings=snapshot.warnings + warnings,
@@ -302,12 +335,16 @@ class Proxy:
                 tool_call_id=tool_call_id,
                 cache_hit=cache_hit,
                 mock_mode=mock is not None,
-                scenario=key.scenario,
-                data_version=key.data_version,
+                scenario=scenario,
+                data_version=data_version,
             ),
         )
-        _apply_response_budget(tool_name, response, self.max_response_bytes)
-        self.trace.append(tool_name, request.model_dump(mode="json"), snapshot.raw_response, response)
+        if tool_name == "calculate":
+            arguments = request.model_dump(mode="json", include={"expression", "precision"}, exclude_unset=True)
+        else:
+            _apply_response_budget(tool_name, response, self.max_response_bytes)
+            arguments = request.model_dump(mode="json")
+        self.trace.append(tool_name, arguments, snapshot.raw_response, response)
         return response
 
     def reject(
@@ -336,6 +373,12 @@ class Proxy:
         return response
 
     async def _fetch(self, tool_name: ToolName, request: ToolRequest) -> ProviderResponse:
+        if tool_name == "calculate":
+            try:
+                record = calculate(request.expression or "", request.precision)
+            except ValueError as error:
+                return ProviderResponse(status="error", raw_response=None, warnings=[str(error)])
+            return ProviderResponse(raw_response=record, records=[record])
         try:
             return await getattr(self.provider, tool_name)(request)
         except (TimeoutError, httpx.TimeoutException):
@@ -363,7 +406,7 @@ def create_server(proxy: Proxy, *, model_format: Literal["json", "compact"] = "j
                     output_schema=output_schema,
                     annotations=(
                         types.ToolAnnotations(read_only_hint=True)
-                        if name in ("get_valuation", "get_market_context") else None
+                        if name not in ("get_prices", "get_financials", "get_news", "get_announcements") else None
                     ),
                 )
                 for name, description in TOOL_DESCRIPTIONS.items()

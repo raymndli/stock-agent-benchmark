@@ -17,13 +17,10 @@ import agent_runtime
 import eval_runner
 import python_agent
 from benchmark_paths import BENCHMARK_ROOT, STOCK_AGENT_DIR
+from proxy_mcp.schemas import TOOL_DESCRIPTIONS
 
 
-EXPECTED_TOOLS = {
-    "mcp__stock_eval_proxy__get_prices", "mcp__stock_eval_proxy__get_financials",
-    "mcp__stock_eval_proxy__get_news", "mcp__stock_eval_proxy__get_announcements",
-    "mcp__stock_eval_proxy__get_valuation", "mcp__stock_eval_proxy__get_market_context",
-}
+EXPECTED_TOOLS = {f"mcp__stock_eval_proxy__{name}" for name in TOOL_DESCRIPTIONS}
 FAKE_PI = r"""
 import json
 import os

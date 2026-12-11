@@ -45,6 +45,23 @@ class DataProvider(ABC):
     async def get_announcements(self, request: ToolRequest) -> ProviderResponse:
         """Normalize publication time to published_at, preserving its original date or time precision."""
 
+    async def get_corporate_actions(self, request: ToolRequest) -> ProviderResponse:
+        return self._unsupported("get_corporate_actions")
+
+    async def get_shareholders(self, request: ToolRequest) -> ProviderResponse:
+        return self._unsupported("get_shareholders")
+
+    async def get_trading_sentiment(self, request: ToolRequest) -> ProviderResponse:
+        return self._unsupported("get_trading_sentiment")
+
+    async def get_macro_industry(self, request: ToolRequest) -> ProviderResponse:
+        return self._unsupported("get_macro_industry")
+
+    def _unsupported(self, tool_name: str) -> ProviderResponse:
+        return ProviderResponse(
+            status="unavailable", raw_response=None, warnings=[f"{self.source} does not support {tool_name}."],
+        )
+
 
 class StubProvider(DataProvider):
     source = "stub"

@@ -13,14 +13,15 @@ from python_agent import DEFAULT_MODEL
 
 from .calc_tool import safe_calculate
 from .fact_table import (
-    _DATE_PATTERN, _TABLE_RULE, _args, _evidence_records, _future_evidence, _sentences as _report_segments,
+    _DATE_PATTERN, _TABLE_RULE, _args, _evidence_records, _filter_extra_evidence, _future_evidence,
+    _sentences as _report_segments,
     _stale_window_issues, _stock_code, _summary_rows, _symbol_bundle, build_multi_symbol_fact_table,
     extract_numeric_sentences, resolve_metric_truth, run_rule_checks,
 )
 from .llm_judge import (
     SHARD_EVIDENCE_BUDGET, CompletionFn, _FENCE, _add_usage, _shard_event, _sentence_key, run_llm_judge,
 )
-from .loader import SIX_TOOLS, Record, RunBundle
+from .loader import EXTRA_DATA_TOOLS, SIX_TOOLS, Record, RunBundle, is_extra_data_tool
 from .session_trace import SessionTrace
 from .tool_judge import _AMOUNT_SCALE, _NUMBER, _UNIT, _decimal, _market_time, _range_day, _rounds_to
 
@@ -101,7 +102,11 @@ def _pit_checks(bundle: RunBundle) -> list[Record]:
     cutoff = _market_time(bundle.as_of)
     checks = [_check("cutoff", cutoff is not None, "研究截止时点有效。" if cutoff else "研究截止时点无效或缺失。")]
     for call in bundle.calls:
-        if call.tool_name not in SIX_TOOLS:
+        extra = is_extra_data_tool(call.tool_name) and (
+            call.tool_name in EXTRA_DATA_TOOLS
+            or call.proxy_alignment not in {"missing_proxy_trace", "missing_proxy_response"}
+        )
+        if call.tool_name not in SIX_TOOLS and not extra:
             continue
         problems = []
         snapshots = [args for args in (call.raw_arguments, call.trace_arguments) if isinstance(args, dict)]
@@ -121,10 +126,16 @@ def _pit_checks(bundle: RunBundle) -> list[Record]:
                     problems.append(f"查询{label} {day} 晚于允许的截止日期")
             if start and end and start > end:
                 problems.append("查询起始日晚于结束日")
-        if call.status in (None, "ok") and any(_future_evidence(row, cutoff) for row in (
-            *call.records, *_evidence_records(call), *_summary_rows(call.summary or {}),
-        )):
-            problems.append("返回了研究截止时点之后才可用的数据")
+        if call.status in (None, "ok"):
+            if extra:
+                evidence = [*call.records, *_evidence_records(call), call.summary]
+                future = _filter_extra_evidence(evidence, cutoff) != evidence
+            else:
+                future = any(_future_evidence(row, cutoff) for row in (
+                    *call.records, *_evidence_records(call), *_summary_rows(call.summary or {}),
+                ))
+            if future:
+                problems.append("返回了研究截止时点之后才可用的数据")
         label = f"第 {call.call_idx} 次工具调用"
         reason = label + ("的" + "、".join(dict.fromkeys(problems)) if problems else "符合时点限制") + "。"
         checks.append(_check(f"call_{call.call_idx}", not problems, reason))
@@ -209,6 +220,8 @@ def _review_facts(by_symbol: Record, cross_stock_gt: Record, budget: int) -> Rec
               for symbol, facts in by_symbol.items()}
     # The structured facts are required. Spend the remaining evidence budget on intact publication records.
     for symbol, facts in by_symbol.items():
+        if extra := facts.get("extra_tools_gt"):
+            review[symbol]["extra_tools_gt"] = extra
         if facts["visible_publications"]:
             review[symbol]["visible_publications_truncated"] = True
     remaining = budget - len(compact({"by_symbol": review, "cross_stock_gt": cross_stock_gt}))

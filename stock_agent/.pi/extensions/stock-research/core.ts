@@ -339,6 +339,9 @@ export function applyToolCallGuardrail({ toolName, input, state, cwd = process.c
 		return allowed;
 	}
 
+	const proxyTool = toolName.slice(PROXY_TOOL_PREFIX.length);
+	if (proxyTool === "calculate") return allowed;
+
 	if (state.asOf) {
 		if (isBlank(input.as_of)) {
 			input.as_of = state.asOf;
@@ -357,7 +360,7 @@ export function applyToolCallGuardrail({ toolName, input, state, cwd = process.c
 		}
 	}
 
-	if (isBlank(input.symbol) && state.primarySymbol && state.trackedSymbols.length <= 1) {
+	if (proxyTool !== "get_macro_industry" && isBlank(input.symbol) && state.primarySymbol && state.trackedSymbols.length <= 1) {
 		input.symbol = state.primarySymbol;
 		allowed.autoFilled.push("symbol");
 	}

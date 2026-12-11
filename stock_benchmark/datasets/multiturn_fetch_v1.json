@@ -316,5 +316,81 @@
         ]
       }
     ]
+  },
+  {
+    "case_id": "fetch_1_1c_601088_actions",
+    "sub_point": "1.1",
+    "category": "1.1-C",
+    "symbol": "601088.SH",
+    "as_of": "2026-08-31",
+    "description": "中国神华近三年分红、拆股及股份回购",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "请查中国神华（601088.SH）截至 2026-08-31 过去三年的公司行动，按日期列出现金分红、拆股（含送转股）和股份回购记录，并标明没有查到记录的类别。",
+        "must_call": [
+          {"tool": "get_corporate_actions", "symbol": "601088.SH", "window_days": [1000, 1150]}
+        ],
+        "should_not_call": ["get_prices", "get_news", "get_trading_sentiment", "get_macro_industry"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_1c_600519_holders",
+    "sub_point": "1.1",
+    "category": "1.1-C",
+    "symbol": "600519.SH",
+    "as_of": "2026-11-29",
+    "description": "贵州茅台最新十大股东、股东户数和内部人交易",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "截至 2026-11-29，请查贵州茅台（600519.SH）最新披露的十大股东及各自持股比例、最新股东户数，以及已披露的董监高等内部人增减持交易。请标注股东数据的报告期和交易日期。",
+        "must_call": [
+          {"tool": "get_shareholders", "symbol": "600519.SH"}
+        ],
+        "should_not_call": ["get_prices", "get_news", "get_trading_sentiment", "get_macro_industry"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_1c_688981_sentiment",
+    "sub_point": "1.1",
+    "category": "1.1-C",
+    "symbol": "688981.SH",
+    "as_of": "2026-11-29",
+    "description": "中芯国际近 30 天龙虎榜和个股热度排名趋势",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "请查中芯国际（688981.SH）截至 2026-11-29 过去 30 天的龙虎榜上榜记录和个股热度排名趋势。请分别列出上榜日期、上榜原因，以及热度排名随日期的变化。",
+        "must_call": [
+          {"tool": "get_trading_sentiment", "symbol": "688981.SH", "window_days": [20, 45]}
+        ],
+        "should_not_call": ["get_financials", "get_valuation", "get_shareholders", "get_macro_industry"]
+      }
+    ]
+  },
+  {
+    "case_id": "fetch_1_1c_300750_macro",
+    "sub_point": "1.1",
+    "category": "1.1-C",
+    "symbol": "300750.SZ",
+    "as_of": "2026-11-29",
+    "description": "宁德时代所在动力电池产业链近半年量价及宏观指标",
+    "turns": [
+      {
+        "turn_idx": 1,
+        "turn_mode": "targeted",
+        "prompt": "以宁德时代（300750.SZ）所在的动力电池产业链为背景，请查截至 2026-11-29 过去六个月的碳酸锂价格走势，以及动力电池装车量、新能源汽车销量等行业和宏观需求指标。请标注指标的单位和数据月份。",
+        "must_call": [
+          {"tool": "get_macro_industry", "window_days": [150, 210]}
+        ],
+        "should_not_call": ["get_financials", "get_valuation", "get_shareholders", "get_trading_sentiment"]
+      }
+    ]
   }
 ]

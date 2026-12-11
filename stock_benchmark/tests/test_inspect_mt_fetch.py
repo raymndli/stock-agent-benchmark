@@ -39,6 +39,10 @@ CURATED_CASES = {
     "fetch_1_2b_000002_dim": (("000002.SZ",), NOVEMBER_CUTOFF),
     "fetch_1_2b_pair_star": (("688981.SH", "688041.SH"), NOVEMBER_CUTOFF),
     "fetch_1_2b_pair_ev": (("300750.SZ", "002594.SZ"), NOVEMBER_CUTOFF),
+    "fetch_1_1c_601088_actions": (("601088.SH",), AUGUST_CUTOFF),
+    "fetch_1_1c_600519_holders": (("600519.SH",), NOVEMBER_CUTOFF),
+    "fetch_1_1c_688981_sentiment": (("688981.SH",), NOVEMBER_CUTOFF),
+    "fetch_1_1c_300750_macro": (("300750.SZ",), NOVEMBER_CUTOFF),
 }
 REPORT_DATES = {
     NOVEMBER_CUTOFF: ["2026-06-30", "2026-09-30"],
@@ -52,6 +56,10 @@ TOOL_SEQUENCES = {
     "fetch_1_2b_000002_dim": [["get_financials"], ["get_announcements", "get_valuation"]],
     "fetch_1_2b_pair_star": [["get_valuation"], ["get_valuation"]],
     "fetch_1_2b_pair_ev": [["get_valuation", "get_financials"], ["get_valuation", "get_financials"]],
+    "fetch_1_1c_601088_actions": [["get_corporate_actions"]],
+    "fetch_1_1c_600519_holders": [["get_shareholders"]],
+    "fetch_1_1c_688981_sentiment": [["get_trading_sentiment"]],
+    "fetch_1_1c_300750_macro": [["get_macro_industry"]],
 }
 
 
@@ -85,7 +93,11 @@ def _eval(task, directory, model="none/none", **kwargs):
 
 
 def _request(spec, as_of):
-    arguments = {"symbol": spec["symbol"], "as_of": as_of}
+    arguments = {"as_of": as_of}
+    if "symbol" in spec:
+        arguments["symbol"] = spec["symbol"]
+    if spec["tool"] == "get_macro_industry":
+        arguments["query"] = "碳酸锂价格、动力电池装车量、新能源汽车销量"
     if "window_days" in spec:
         days = sum(spec["window_days"]) // 2
         arguments["start_date"] = (date.fromisoformat(as_of) - timedelta(days=days)).isoformat()
@@ -96,13 +108,15 @@ def _request(spec, as_of):
     return arguments
 
 
-def test_curated_dataset_matches_schema_and_fetch_contract():
+def fetch_case_validator():
     tool_names = list(TOOL_REQUEST_MODELS)
     symbol = {"type": "string", "pattern": r"^\d{6}\.(SH|SZ)$"}
     day = {"type": "string", "format": "date"}
     tool_symbol = {"tool": {"enum": tool_names}, "symbol": symbol}
     spec = {
-        "type": "object", "required": list(tool_symbol), "additionalProperties": False,
+        "type": "object", "required": ["tool"], "additionalProperties": False,
+        "if": {"properties": {"tool": {"const": "get_macro_industry"}}},
+        "else": {"required": ["symbol"]},
         "properties": {
             **tool_symbol,
             "adjust": {"enum": ["qfq", "hfq", "none", None]},
@@ -112,7 +126,7 @@ def test_curated_dataset_matches_schema_and_fetch_contract():
             "min_history_days": {"type": "integer", "minimum": 1},
         },
     }
-    validator = Draft202012Validator({
+    return Draft202012Validator({
         "type": "object", "required": ["case_id", "sub_point", "category", "symbol", "as_of", "description", "turns"],
         "properties": {
             "as_of": {"anyOf": [day, {"type": "null"}]}, "symbol": symbol,
@@ -131,17 +145,21 @@ def test_curated_dataset_matches_schema_and_fetch_contract():
             }},
         },
     }, format_checker=FormatChecker())
+
+
+def test_curated_dataset_matches_schema_and_fetch_contract():
+    validator = fetch_case_validator()
     dataset = load_multiturn_dataset(DEFAULT_MT_FETCH_CASES)
-    assert len(dataset) == 13 and {sample.id for sample in dataset} == CURATED_CASES.keys()
+    assert len(dataset) == 17 and {sample.id for sample in dataset} == CURATED_CASES.keys()
     assert Counter(sample.metadata["category"] for sample in dataset) == {
-        "1.1-A": 3, "1.1-B": 3, "1.2-A": 3, "1.2-B": 4,
+        "1.1-A": 3, "1.1-B": 3, "1.1-C": 4, "1.2-A": 3, "1.2-B": 4,
     }
     for sample in dataset:
         case = sample.metadata
         validator.validate(case)
         category = case["category"]
         symbols, as_of = CURATED_CASES[sample.id]
-        tools_by_turn = TOOL_SEQUENCES[category if category != "1.2-B" else sample.id]
+        tools_by_turn = TOOL_SEQUENCES[sample.id if category in {"1.1-C", "1.2-B"} else category]
         assert case["sub_point"] == category[:3] and case["symbol"] == symbols[0]
         assert sample.input == case["turns"][0]["prompt"] and symbols[0] in sample.input
         assert case["as_of"] == as_of
@@ -164,7 +182,10 @@ def test_curated_dataset_matches_schema_and_fetch_contract():
                 assert turn["forbid_refetch"] == [{"tool": tool, "symbol": symbols[0]} for tool in forbidden]
             for call in turn["must_call"]:
                 tool = call["tool"]
-                assert call["symbol"] == (symbols[0] if index == 1 else symbols[-1])
+                if tool == "get_macro_industry":
+                    assert "symbol" not in call
+                else:
+                    assert call["symbol"] == (symbols[0] if index == 1 else symbols[-1])
                 arguments = _request(call, as_of or RUN_DATE)
                 request_model = TOOL_REQUEST_MODELS[tool]
                 request_model.model_validate(arguments)
@@ -358,7 +379,7 @@ def test_stock_mt_fetch_with_fake_pi(fetch_run):
     samples = {sample.id: sample for sample in log.samples}
     rows = [json.loads(line) for line in (output / "results.jsonl").read_text(encoding="utf-8").splitlines()]
     assert samples.keys() == CURATED_CASES.keys() | {"reuse-failure", "pit-failure"}
-    assert len(rows) == len(samples) == 15 and len({row["run_id"] for row in rows}) == 15
+    assert len(rows) == len(samples) == 19 and len({row["run_id"] for row in rows}) == 19
     assert log.eval.viewer.task_samples_view.columns[-1].id == "score__stock_mt_fetch_scorer__pit_compliant"
     for row in rows:
         sample = samples[row["case_id"]]
@@ -413,9 +434,9 @@ def test_stock_mt_fetch_with_fake_pi(fetch_run):
     assert f"晚于截止时点 {AUGUST_CUTOFF}" in samples["pit-failure"].scores["stock_mt_fetch_scorer"].explanation
     metrics = {score.name: score for score in log.results.scores}
     assert set(metrics) == SCORE_KEYS and all({"mean", "stderr"} <= score.metrics.keys() for score in metrics.values())
-    assert metrics["sub_1_1_score"].scored_samples == 7 and metrics["sub_1_2_score"].scored_samples == 8
+    assert metrics["sub_1_1_score"].scored_samples == 11 and metrics["sub_1_2_score"].scored_samples == 8
     groups = {metric.name: metric.value for metric in metrics["total_score"].metrics.values() if metric.group == "category_mean"}
-    assert groups == {"1.1-A": 75.0, "1.1-B": 100.0, "1.2-A": 75.0, "1.2-B": 100.0}
+    assert groups == {"1.1-A": 75.0, "1.1-B": 100.0, "1.1-C": 100.0, "1.2-A": 75.0, "1.2-B": 100.0}
 
 
 @pytest.mark.parametrize(("case_id", "scenario", "subscore", "checks"), [
