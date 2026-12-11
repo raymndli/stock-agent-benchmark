@@ -102,7 +102,7 @@ res = inspect_eval.run_benchmark_suite(
     "logs/benchmark_suite_v1",
     provider_mode="routed",
     model="deepseek/deepseek-flash",
-    grader_model="deepseek/deepseek-v4-pro",
+    grader_model="deepseek/deepseek-flash",   # 默认即 DeepSeek-V4.1-Flash 裁判
     judge_cache=True,          # 默认开启
     auto_replay_errors=True,   # 默认开启，失败题自动补评
     max_tasks=4, max_samples=4, max_connections=32,

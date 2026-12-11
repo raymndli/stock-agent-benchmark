@@ -70,6 +70,7 @@ DEFAULT_MT_STATE_CASES = ROOT / "datasets" / "multiturn_state_v1.json"
 DEFAULT_MT_STATE_OUTPUT_DIR = ROOT / "logs" / "inspect_mt_state"
 DEFAULT_MT_COMPLIANCE_CASES = ROOT / "datasets" / "multiturn_compliance_v1.json"
 DEFAULT_MT_COMPLIANCE_OUTPUT_DIR = ROOT / "logs" / "inspect_mt_compliance"
+DEFAULT_GRADER_MODEL = "deepseek/deepseek-flash"  # DeepSeek-V4.1-Flash
 CORE_SIX_TOOLS = ("get_prices", "get_financials", "get_news", "get_announcements", "get_valuation", "get_market_context")
 DEFAULT_SUITE_WEIGHTS = {
     "stock_benchmark": 0.20,
@@ -1540,7 +1541,7 @@ def run_benchmark_suite(
     suites: Sequence[str] | None = None,
     output_root: str | Path | None = None,
     model: str = pi_agent.DEFAULT_MODEL,
-    grader_model: str | Model | None = None,
+    grader_model: str | Model | None = DEFAULT_GRADER_MODEL,
     thinking: str = pi_agent.DEFAULT_THINKING,
     provider_mode: Literal["routed", "stub"] | None = None,
     timeout_seconds: float = 240,
@@ -1574,8 +1575,12 @@ def run_benchmark_suite(
         use_inspect_grader=use_inspect_grader, judge_cache=judge_cache,
         proxy_tools=proxy_tools,
     )
-    if grader_model is not None:
-        eval_set_kwargs["model_roles"] = {**(eval_set_kwargs.get("model_roles") or {}), "grader": grader_model}
+    roles = eval_set_kwargs.get("model_roles") or {}
+    if grader_model is not None and (
+        grader_model != DEFAULT_GRADER_MODEL
+        or (use_inspect_grader and not no_llm and "grader" not in roles)
+    ):
+        eval_set_kwargs["model_roles"] = {**roles, "grader": grader_model}
     directory = Path(log_dir).expanduser()
     replay_directory = directory / "auto_replay_logs"
     if replay_directory.is_dir():

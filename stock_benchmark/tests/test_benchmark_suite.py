@@ -119,6 +119,10 @@ def test_judge_cache_defaults_to_enabled():
         assert signature(entrypoint).parameters["judge_cache"].default is True, entrypoint.__name__
 
 
+def test_run_benchmark_suite_grader_model_default():
+    assert signature(inspect_eval.run_benchmark_suite).parameters["grader_model"].default == "deepseek/deepseek-flash"
+
+
 def test_suite_selection_preserves_order(baseline_cases):
     tasks = stock_eval_suite(baseline_cases, suites=("compliance", "baseline", "fetch"))
     assert [task.name for task in tasks] == ["stock_mt_compliance", "stock_benchmark", "stock_mt_fetch"]
@@ -246,6 +250,33 @@ def test_log_summary_uses_sample_scores_without_aggregate_results():
     assert summary["pit_compliant"] is True and summary["compliance_passed"] is False
 
 
+@pytest.mark.parametrize(("options", "expected_roles", "eval_count"), [
+    ({}, {"grader": "deepseek/deepseek-flash"}, 2),
+    (
+        {"model_roles": {"other": "provider/other"}},
+        {"other": "provider/other", "grader": "deepseek/deepseek-flash"},
+        2,
+    ),
+    ({"model_roles": {"grader": "provider/role-grader"}}, {"grader": "provider/role-grader"}, 2),
+    ({"use_inspect_grader": False}, None, 2),
+    ({"no_llm": True}, None, 1),
+    ({"grader_model": None}, None, 2),
+])
+def test_run_benchmark_suite_forwards_grader_roles(tmp_path, monkeypatch, options, expected_roles, eval_count):
+    eval_set = Mock(return_value=(True, []))
+    monkeypatch.setattr(inspect_eval.inspect_ai, "eval_set", eval_set)
+    monkeypatch.setattr(inspect_eval, "_build_judge_replay_tasks", Mock(return_value=[object()]))
+
+    inspect_eval.run_benchmark_suite(tmp_path, suites=(), generate_report=False, **options)
+
+    assert eval_set.call_count == eval_count
+    for call in eval_set.call_args_list:
+        if expected_roles is None:
+            assert "model_roles" not in call.kwargs
+        else:
+            assert call.kwargs["model_roles"] == expected_roles
+
+
 def test_run_benchmark_suite_automatically_writes_reports(tmp_path, monkeypatch):
     fetch, accuracy = TASK_NAMES[:2]
     logs = [
@@ -267,7 +298,7 @@ def test_run_benchmark_suite_automatically_writes_reports(tmp_path, monkeypatch)
     result = inspect_eval.run_benchmark_suite(
         log_dir, suites=("fetch", "accuracy"), output_root=tmp_path / "runs", provider_mode="stub",
         model="none/none", grader_model="provider/grader", max_tasks=2, max_samples=3, max_connections=5,
-        retry_attempts=1, display="none", limit=1, model_roles={"other": "provider/other"},
+        retry_attempts=1, display="none", limit=1, model_roles={"other": "provider/other", "grader": "provider/old"},
     )
     assert result["ok"] is True and result["logs"] is logs
     assert result["replay_logs"] == []
@@ -305,7 +336,7 @@ def test_run_benchmark_suite_report_options_on_partial_completion(tmp_path, base
     assert result["ok"] is False and result["logs"] is logs
     assert result["summary"]["total_score"] == 70
     assert eval_set.call_args.kwargs["max_connections"] == 32
-    assert "model_roles" not in eval_set.call_args.kwargs
+    assert eval_set.call_args.kwargs["model_roles"] == {"grader": "deepseek/deepseek-flash"}
     if generate_report:
         assert result["report_md"] == log_dir / "partial_scores.md"
         assert result["report_html"] == log_dir / "partial_scores.html"
