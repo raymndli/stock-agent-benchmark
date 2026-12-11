@@ -25,7 +25,7 @@ stock_benchmark/
 ├── inspect_bridge/            # DeepSeek ModelAPI 注册与本地 OpenAI 兼容桥接代理
 ├── eval_runner.py             # 旧单轮批量跑测入口
 ├── judge.py / report.py       # 旧单轮裁判 CLI 与多子集/单轮 Markdown + HTML 聚合报告生成器
-├── tests/                     # 18 套评测单元与端到端集成测试（541 passed）
+├── tests/                     # 18 套评测单元与端到端集成测试（565 passed）
 ├── docs/                      # Benchmark 调研、架构方案、开发方案与 38 题全量拆解
 ├── pyproject.toml / requirements.txt / .env.example / pytest.ini
 ```
@@ -79,8 +79,9 @@ res = inspect_eval.run_benchmark_suite(
     provider_mode="routed",
     model="deepseek/deepseek-flash",
     grader_model="deepseek/deepseek-v4-pro",
-    judge_cache=True,
-    max_tasks=4, max_samples=4, max_connections=16,
+    judge_cache=True,          # 默认已开启，重跑命中缓存零重复费用
+    auto_replay_errors=True,   # 默认已开启，失败题自动零 Agent 成本补评
+    max_tasks=4, max_samples=4, max_connections=32,
 )
 print(res["ok"], res["summary"], res["report_md"], res["report_html"])
 '

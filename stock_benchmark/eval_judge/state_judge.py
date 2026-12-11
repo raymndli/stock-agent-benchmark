@@ -12,7 +12,7 @@ from .fact_table import (
     _evidence_records, _future_evidence, _summary_rows,
     build_multi_symbol_fact_table, resolve_metric_truth,
 )
-from .llm_judge import CompletionFn, _shard_event
+from .llm_judge import CompletionFn, _add_usage, _shard_event
 from .loader import SIX_TOOLS, Record, _object
 from .session_trace import SessionCallRecord, SessionTrace
 from .tool_judge import _market_time, _range_day
@@ -151,13 +151,23 @@ async def _review(payload, model, thinking, completion_fn, span_factory, on_shar
         await _shard_event(on_shard_event, "start", telemetry)
         start = asyncio.get_running_loop().time()
         try:
-            async with asyncio.timeout(180):
-                completion = await complete(
-                    [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": compact(payload)}],
-                    {"model": model, "thinking": thinking, "response_format": {"type": "json_object"}, "timeout": 180},
-                )
-            telemetry.update(usage=completion.get("usage") or {}, cost_usd=completion.get("cost_usd") or 0.0)
-            return _decode(completion)
+            messages = [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": compact(payload)}]
+            max_attempts = 2
+            for attempt in range(1, max_attempts + 1):
+                telemetry["attempts"] = attempt
+                options = {"model": model, "thinking": thinking, "response_format": {"type": "json_object"},
+                           "timeout": 300}
+                if attempt > 1:
+                    options["attempt"] = attempt
+                try:
+                    async with asyncio.timeout(300):
+                        completion = await complete(messages, options)
+                    _add_usage(telemetry["usage"], completion.get("usage") or {})
+                    telemetry["cost_usd"] += completion.get("cost_usd") or 0.0
+                    return _decode(completion)
+                except (ValueError, TimeoutError):
+                    if attempt == max_attempts:
+                        raise
         finally:
             telemetry["duration_ms"] = round((asyncio.get_running_loop().time() - start) * 1000)
             await _shard_event(on_shard_event, "finish", telemetry)

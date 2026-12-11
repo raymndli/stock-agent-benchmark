@@ -18,7 +18,7 @@ from .fact_table import (
     extract_numeric_sentences, resolve_metric_truth, run_rule_checks,
 )
 from .llm_judge import (
-    SHARD_EVIDENCE_BUDGET, CompletionFn, _FENCE, _shard_event, _sentence_key, run_llm_judge,
+    SHARD_EVIDENCE_BUDGET, CompletionFn, _FENCE, _add_usage, _shard_event, _sentence_key, run_llm_judge,
 )
 from .loader import SIX_TOOLS, Record, RunBundle
 from .session_trace import SessionTrace
@@ -337,13 +337,23 @@ async def _review_case(payload, complete, model, thinking, span_factory, on_shar
         await _shard_event(on_shard_event, "start", telemetry)
         start = asyncio.get_running_loop().time()
         try:
-            async with asyncio.timeout(360):
-                completion = await complete(
-                    [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": compact(payload)}],
-                    {"model": model, "thinking": thinking, "response_format": {"type": "json_object"}, "timeout": 360},
-                )
-            telemetry.update(usage=completion.get("usage") or {}, cost_usd=completion.get("cost_usd") or 0.0)
-            return _decode(completion)
+            messages = [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": compact(payload)}]
+            max_attempts = 2
+            for attempt in range(1, max_attempts + 1):
+                telemetry["attempts"] = attempt
+                options = {"model": model, "thinking": thinking, "response_format": {"type": "json_object"},
+                           "timeout": 360}
+                if attempt > 1:
+                    options["attempt"] = attempt
+                try:
+                    async with asyncio.timeout(360):
+                        completion = await complete(messages, options)
+                    _add_usage(telemetry["usage"], completion.get("usage") or {})
+                    telemetry["cost_usd"] += completion.get("cost_usd") or 0.0
+                    return _decode(completion)
+                except ValueError:
+                    if attempt == max_attempts:
+                        raise
         finally:
             telemetry["duration_ms"] = round((asyncio.get_running_loop().time() - start) * 1000)
             await _shard_event(on_shard_event, "finish", telemetry)
@@ -466,7 +476,7 @@ async def evaluate_accuracy_case(
             }
             if not full or metrics:
                 payload["by_symbol"] = _review_facts(by_symbol, facts["cross_stock_gt"], budget)
-            telemetry = {"shard_id": payload["shard_id"], "attempts": 1, "usage": {}, "cost_usd": 0.0}
+            telemetry = {"shard_id": payload["shard_id"], "attempts": 0, "usage": {}, "cost_usd": 0.0}
             review = await _review_case(payload, complete, model, thinking, span_factory, on_shard_event, telemetry)
             shards.append(telemetry)
             if not full:

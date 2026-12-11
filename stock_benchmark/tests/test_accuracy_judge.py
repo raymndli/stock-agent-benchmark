@@ -94,8 +94,50 @@ def test_accuracy_review_uses_360_second_timeout(monkeypatch):
     assert review_timeouts == completion_timeouts == [360]
 
 
-def test_llm_judge_defaults_to_420_second_timeout():
-    assert signature(run_llm_judge).parameters["timeout"].default == 420.0
+def test_llm_judge_defaults_to_600_second_timeout():
+    assert signature(run_llm_judge).parameters["timeout"].default == 600.0
+
+
+@pytest.mark.parametrize("invalid_content", ['{"sentence_checks":', '[]'], ids=["malformed-json", "non-object"])
+def test_accuracy_review_retries_invalid_response_and_accumulates_usage(invalid_content):
+    requests = []
+    complete = _completion()
+
+    async def retry_completion(messages, options):
+        requests.append((messages, options))
+        if len(requests) == 1:
+            return {"content": invalid_content, "usage": {"total_tokens": 7}, "cost_usd": 0.01}
+        return await complete(messages, options) | {"cost_usd": 0.02}
+
+    result = asyncio.run(evaluate_accuracy_case(
+        _trace("归母净利润25亿元。"), _case(), completion_fn=retry_completion,
+    ))
+
+    assert result["judge_status"] == "ok", result["error_message"]
+    assert result["total_score"] == 100
+    (first_messages, first_options), (retry_messages, retry_options) = requests
+    assert retry_messages == first_messages
+    assert "attempt" not in first_options
+    assert retry_options == first_options | {"attempt": 2}
+    shard, = result["judge_shards"]
+    assert shard["attempts"] == 2
+    assert shard["usage"] == {"total_tokens": 17}
+    assert shard["cost_usd"] == pytest.approx(0.03)
+
+
+def test_accuracy_review_stops_after_two_invalid_responses():
+    attempts = []
+
+    async def invalid_completion(messages, options):
+        attempts.append(options.get("attempt", 1))
+        return {"content": "{"}
+
+    result = asyncio.run(evaluate_accuracy_case(
+        _trace("归母净利润25亿元。"), _case(), completion_fn=invalid_completion,
+    ))
+
+    assert result["judge_status"] == "error"
+    assert attempts == [1, 2]
 
 
 @pytest.mark.parametrize("category", ["2-A", "2-B"])

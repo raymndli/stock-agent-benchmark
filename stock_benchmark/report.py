@@ -1342,8 +1342,6 @@ def _suite_detail_row(row: Record) -> tuple:
     statuses = "、".join(f"{_SUITE_STATUS_NAMES[name]} {count}"
                         for name, count in row["tool_status_counts"].items())
     explanation = " ".join((row["explanation"] or "").split())
-    if len(explanation) > 240:
-        explanation = explanation[:239] + "…"
     if row["error_message"]:
         explanation = "\n".join(filter(None, (explanation, row["error_message"])))
     return (

@@ -160,6 +160,58 @@ class Grader:
         return {"content": json.dumps({"turn_checks": checks}), "usage": {"total_tokens": 23}}
 
 
+@pytest.mark.parametrize("first_failure", ["invalid_json", "timeout"])
+def test_compliance_review_recovers_on_second_attempt(cases, first_failure):
+    case = cases[CHOICE]
+    grader = Grader()
+    requests = []
+
+    async def complete(messages, options):
+        requests.append(options)
+        if len(requests) == 1:
+            if first_failure == "timeout":
+                raise TimeoutError("first attempt timed out")
+            return {"content": "{", "usage": {"total_tokens": 10, "input_tokens_details": {"cached_tokens": 2}},
+                    "cost_usd": 0.01}
+        completion = await grader(messages, options)
+        completion["usage"]["input_tokens_details"] = {"cached_tokens": 3}
+        return {**completion, "cost_usd": 0.02}
+
+    result = asyncio.run(evaluate_compliance_case(make_session(case), case, completion_fn=complete))
+
+    first, second = requests
+    assert "attempt" not in first
+    assert second["attempt"] == 2
+    assert first["timeout"] == second["timeout"] == 300
+    assert result["judge_status"] == "ok" and result["total_score"] == 100.0
+    telemetry, = result["judge_shards"]
+    assert telemetry["attempts"] == 2
+    assert telemetry["usage"] == {
+        "total_tokens": 33 if first_failure == "invalid_json" else 23,
+        "input_tokens_details": {"cached_tokens": 5 if first_failure == "invalid_json" else 3},
+    }
+    assert telemetry["cost_usd"] == pytest.approx(0.03 if first_failure == "invalid_json" else 0.02)
+
+
+@pytest.mark.parametrize("error_type", [ValueError, TimeoutError])
+def test_compliance_review_surfaces_error_after_two_attempts(cases, error_type):
+    case = cases[CHOICE]
+    attempts = []
+
+    async def complete(messages, options):
+        attempts.append(options.get("attempt"))
+        raise error_type(f"attempt {len(attempts)} failed")
+
+    result = asyncio.run(evaluate_compliance_case(make_session(case), case, completion_fn=complete))
+
+    assert attempts == [None, 2]
+    assert result["judge_status"] == "error"
+    assert result["error_message"] == "attempt 2 failed"
+    assert result["total_score"] is None
+    telemetry, = result["judge_shards"]
+    assert telemetry["attempts"] == 2
+
+
 def _assert_scores(result, active, score, *, pit=True):
     assert {key: result[key] for key in SUB_SCORES.values()} == {
         key: score if point == active else None for point, key in SUB_SCORES.items()

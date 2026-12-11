@@ -119,6 +119,58 @@ class Grader:
         return {"content": json.dumps(response), "usage": {"total_tokens": 23}}
 
 
+@pytest.mark.parametrize("first_failure", ["invalid_json", "timeout"])
+def test_state_review_recovers_on_second_attempt(cases, first_failure):
+    case = cases["state_3a_baijiu"]
+    grader = Grader()
+    requests = []
+
+    async def complete(messages, options):
+        requests.append(options)
+        if len(requests) == 1:
+            if first_failure == "timeout":
+                raise TimeoutError("first attempt timed out")
+            return {"content": "{", "usage": {"total_tokens": 10, "input_tokens_details": {"cached_tokens": 2}},
+                    "cost_usd": 0.01}
+        completion = await grader(messages, options)
+        completion["usage"]["input_tokens_details"] = {"cached_tokens": 3}
+        return {**completion, "cost_usd": 0.02}
+
+    result = asyncio.run(evaluate_state_case(make_session(case), case, completion_fn=complete))
+
+    first, second = requests
+    assert "attempt" not in first
+    assert second["attempt"] == 2
+    assert first["timeout"] == second["timeout"] == 300
+    assert result["judge_status"] == "ok" and result["total_score"] == 100.0
+    telemetry, = result["judge_shards"]
+    assert telemetry["attempts"] == 2
+    assert telemetry["usage"] == {
+        "total_tokens": 33 if first_failure == "invalid_json" else 23,
+        "input_tokens_details": {"cached_tokens": 5 if first_failure == "invalid_json" else 3},
+    }
+    assert telemetry["cost_usd"] == pytest.approx(0.03 if first_failure == "invalid_json" else 0.02)
+
+
+@pytest.mark.parametrize("error_type", [ValueError, TimeoutError])
+def test_state_review_surfaces_error_after_two_attempts(cases, error_type):
+    case = cases["state_3a_baijiu"]
+    attempts = []
+
+    async def complete(messages, options):
+        attempts.append(options.get("attempt"))
+        raise error_type(f"attempt {len(attempts)} failed")
+
+    result = asyncio.run(evaluate_state_case(make_session(case), case, completion_fn=complete))
+
+    assert attempts == [None, 2]
+    assert result["judge_status"] == "error"
+    assert result["error_message"] == "attempt 2 failed"
+    assert result["total_score"] is None
+    telemetry, = result["judge_shards"]
+    assert telemetry["attempts"] == 2
+
+
 @pytest.mark.parametrize("case_id", ["state_3a_baijiu", "state_3a_nonbank"])
 def test_three_a_passes_with_one_review_inside_the_span(cases, case_id):
     case = cases[case_id]

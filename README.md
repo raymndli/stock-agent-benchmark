@@ -24,7 +24,7 @@ stock-agent-benchmark/
 │   ├── eval_judge/            # 4 子集统一裁判、动态真值表、AST+Decimal 计算器与轨迹追踪
 │   ├── inspect_bridge/        # DeepSeek ModelAPI 与 OpenAI 兼容本地桥接代理
 │   ├── report.py              # 多子集 & 单轮 Markdown / HTML 汇总报告生成器
-│   ├── tests/                 # 18 套独立测试（541 passed）
+│   ├── tests/                 # 18 套独立测试（565 passed）
 │   └── README.md              # Benchmark 详细使用说明
 │
 ├── examples/                  # 38 题实盘评测报告样例（Markdown + 离线 HTML + 预览图）
@@ -99,8 +99,9 @@ res = inspect_eval.run_benchmark_suite(
     provider_mode="routed",
     model="deepseek/deepseek-flash",
     grader_model="deepseek/deepseek-v4-pro",
-    judge_cache=True,
-    max_tasks=4, max_samples=4, max_connections=16,
+    judge_cache=True,          # 默认开启
+    auto_replay_errors=True,   # 默认开启，失败题自动补评
+    max_tasks=4, max_samples=4, max_connections=32,
 )
 print(res["ok"], res["summary"], res["report_md"], res["report_html"])
 '

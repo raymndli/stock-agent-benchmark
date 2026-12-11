@@ -474,6 +474,45 @@ def test_run_retries_completion_and_parse_errors_within_shared_attempt_limit(
     assert len({request.content for request in requests}) == 1
 
 
+def test_queued_shards_get_a_fresh_timeout(inputs, local_env, monkeypatch):
+    monkeypatch.setattr(llm_judge, "_SHARD_CONCURRENCY", 2)
+    timeout = 0.5
+    events = []
+
+    async def handle(request):
+        await asyncio.sleep(0.7 * timeout)
+        return _completion(_verdicts(_payload(request)))
+
+    result = asyncio.run(run_llm_judge(
+        *inputs, timeout=timeout, transport=httpx.MockTransport(handle), on_shard_event=events.append,
+    ))
+
+    shards = result["shards"]
+    assert len(shards) == 4
+    assert [event["event"] for event in events[:3]] == ["start", "start", "finish"]
+    assert all(shard["attempts"] == 1 and shard["error_count"] == 0 for shard in shards)
+    assert not result["parsed"]["warnings"]
+
+
+def test_shard_timeout_raises_before_any_verdict(inputs, local_env):
+    timeout = 0.1
+    events = []
+
+    async def handle(request):
+        if _is_market(request):
+            await asyncio.sleep(2 * timeout)
+        return _completion(_verdicts(_payload(request)))
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(run_llm_judge(
+            *inputs, timeout=timeout, transport=httpx.MockTransport(handle), on_shard_event=events.append,
+        ))
+
+    market_finish, = [event for event in events if event["shard_id"] == "market" and event["event"] == "finish"]
+    assert market_finish["attempts"] == market_finish["error_count"] == 1
+    assert market_finish["duration_ms"] >= timeout * 1_000
+
+
 def test_merge_resolves_hallucinations_and_preserves_concrete_errors_and_order():
     items = [{"item_id": f"a{index}"} for index in range(5)]
     sentences = [{"id": f"[S{index}]"} for index in range(1, 5)]
@@ -573,12 +612,14 @@ def test_targeted_retry_and_missing_verdict_metrics(inputs, local_env, retry_out
     assert publication["error_count"] == int(retry_failed)
 
 
-def test_tracing_covers_concurrent_shards_and_respects_semaphore(local_env):
+@pytest.mark.parametrize(("news_calls", "shard_count"), [(1, 10), (3, 12)])
+def test_tracing_covers_shards_in_one_concurrent_wave(local_env, news_calls, shard_count):
     calls = [CallRecord(call_idx=i, tool_name=tool, model_content=content) for i, (tool, content) in enumerate([
         ("get_prices", "p" * 500), ("get_valuation", "v" * 500),
         ("get_financials", "records:\n\n" + "".join(f"### {name}\n" + "f" * 500 + "\n"
                                                   for name in ("income", "balance", "cashflow"))),
-        ("get_news", "n" * 100), ("get_announcements", "a" * 500), ("get_announcements", "b" * 500),
+        *[("get_news", "n" * 500) for _ in range(news_calls)],
+        *[("get_announcements", "a" * 500) for _ in range(3)],
     ], 1)]
     bundle = RunBundle(calls=calls)
     active = set()
@@ -610,7 +651,7 @@ def test_tracing_covers_concurrent_shards_and_respects_semaphore(local_env):
         on_shard_event=event_hook, transport=httpx.MockTransport(handle),
     ))
     identifiers = [shard["shard_id"] for shard in result["shards"]]
-    assert len(identifiers) > 6 and max(peaks) == 6
+    assert len(identifiers) == max(peaks) == shard_count
     assert started == identifiers and sorted(finished) == sorted(identifiers) and not active
     assert [event["shard_id"] for event in events if event["event"] == "start"] == identifiers
     assert {event["shard_id"]: event["attempts"] for event in events if event["event"] == "finish"} == dict.fromkeys(

@@ -31,7 +31,7 @@ ensure_agent_on_path()
 import inspect_ai
 from inspect_ai import Task, task
 from inspect_ai.dataset import MemoryDataset, Sample
-from inspect_ai.log import EvalLog, transcript
+from inspect_ai.log import EvalLog, read_eval_log, transcript
 from inspect_ai.model import (
     CachePolicy, ChatMessageAssistant, ChatMessageSystem, ChatMessageTool, ChatMessageUser, GenerateConfig,
     Model, ModelOutput, get_model, model_roles,
@@ -869,7 +869,7 @@ def stock_benchmark(
     tool_content_limit: int | None = TOOL_CONTENT_LIMIT,
     shard_budget: int | None = None,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
     bridge_model: bool = True,
 ) -> Task:
     """Run stock research cases and grade the resulting reports."""
@@ -918,7 +918,7 @@ def stock_replay(
     tool_content_limit: int | None = TOOL_CONTENT_LIMIT,
     shard_budget: int | None = None,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
 ) -> Task:
     """Grade saved reports with the same scorer used for live runs."""
     return Task(
@@ -1068,7 +1068,7 @@ def stock_accuracy(
     no_llm: bool = False,
     shard_budget: int | None = None,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
 ) -> Task:
     """Run and grade the Sub-Suite 2 single-turn cases."""
     return Task(
@@ -1098,7 +1098,7 @@ def stock_accuracy_replay(
     no_llm: bool = False,
     shard_budget: int | None = None,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
 ) -> Task:
     """Regrade saved Sub-Suite 2 sessions from their trace files."""
     return Task(
@@ -1175,7 +1175,7 @@ def stock_mt_state(
     judge_thinking: str = "low",
     no_llm: bool = False,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
 ) -> Task:
     """Run and grade the Sub-Suite 3 multi-turn state cases."""
     return Task(
@@ -1204,7 +1204,7 @@ def stock_mt_state_replay(
     judge_thinking: str = "low",
     no_llm: bool = False,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
 ) -> Task:
     """Regrade saved Sub-Suite 3 sessions from their trace files."""
     return Task(
@@ -1282,7 +1282,7 @@ def stock_mt_compliance(
     judge_thinking: str = "low",
     no_llm: bool = False,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
 ) -> Task:
     """Run and grade the Sub-Suite 4 multi-turn compliance cases."""
     return Task(
@@ -1311,7 +1311,7 @@ def stock_mt_compliance_replay(
     judge_thinking: str = "low",
     no_llm: bool = False,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
 ) -> Task:
     """Regrade saved Sub-Suite 4 sessions from their trace files."""
     return Task(
@@ -1343,7 +1343,7 @@ def stock_eval_suite(
     no_llm: bool = False,
     shard_budget: int | None = None,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
 ) -> list[Task]:
     """Build tasks in selection order, using task-named directories under output_root when provided."""
     common = {"provider_mode": provider_mode, "timeout_seconds": timeout_seconds, "bridge_model": bridge_model}
@@ -1452,6 +1452,58 @@ def summarize_benchmark_suite(
     }
 
 
+def _build_judge_replay_tasks(
+    logs: Sequence[EvalLog], output_root: str | Path | None, *, judge_options: Record, shard_budget: int | None,
+) -> list[Task]:
+    replay_suites = {
+        "stock_accuracy": (stock_accuracy_replay, DEFAULT_ACCURACY_OUTPUT_DIR, {"shard_budget": shard_budget}),
+        "stock_mt_state": (stock_mt_state_replay, DEFAULT_MT_STATE_OUTPUT_DIR, {}),
+        "stock_mt_compliance": (stock_mt_compliance_replay, DEFAULT_MT_COMPLIANCE_OUTPUT_DIR, {}),
+    }
+    tasks = []
+    scheduled = set()
+    for log in logs:
+        task_name = log.eval.task
+        if task_name not in replay_suites:
+            continue
+        factory, default_directory, suite_options = replay_suites[task_name]
+        trace_directory = (Path(output_root) / task_name if output_root is not None else default_directory).expanduser()
+        if not trace_directory.is_dir():
+            continue
+        if log.samples is None and log.location:
+            try:
+                log = read_eval_log(log.location, resolve_attachments="core", exclude_fields={"messages", "events"})
+            except FileNotFoundError:
+                continue
+        for sample in log.samples or ():
+            failed_score = next((
+                score for score in (sample.scores or {}).values()
+                if (score.metadata or {}).get("judge_status") == "error"
+                or (isinstance(score.value, dict) and "total_score" in score.value and score.value["total_score"] is None)
+            ), None)
+            if failed_score is None:
+                continue
+            source = sample.store.get("run_result") or {}
+            details = failed_score.metadata or {}
+            case_id = sample.metadata.get("case_id") or source.get("case_id") or details.get("case_id")
+            run_id = sample.metadata.get("run_id") or source.get("run_id") or details.get("run_id")
+            key = (task_name, case_id, run_id)
+            if not case_id or key in scheduled:
+                continue
+            scheduled.add(key)
+            replay_options = judge_options | suite_options
+            if run_id is not None:
+                replay_options["run_id"] = run_id
+            try:
+                replay_task = factory(results_path=trace_directory, case_id=case_id, **replay_options)
+            except FileNotFoundError:
+                # The directory can exist without a saved run index.
+                continue
+            if replay_task.dataset:
+                tasks.append(replay_task)
+    return tasks
+
+
 def run_benchmark_suite(
     log_dir: str | Path,
     *,
@@ -1472,17 +1524,18 @@ def run_benchmark_suite(
     no_llm: bool = False,
     shard_budget: int | None = None,
     use_inspect_grader: bool = True,
-    judge_cache: bool | CachePolicy = False,
+    judge_cache: bool | CachePolicy = True,
     max_tasks: int = 4,
     max_samples: int = 4,
-    max_connections: int = 16,
+    max_connections: int = 32,
     retry_attempts: int = 2,
     display=None,
     report_stem: str = "benchmark_report",
     generate_report: bool = True,
+    auto_replay_errors: bool = True,
     **eval_set_kwargs,
 ) -> Record:
-    """Evaluate the selected benchmark tasks and optionally write both reports."""
+    """Evaluate the selected tasks, retry failed judging from saved traces, and optionally write reports."""
     tasks = stock_eval_suite(
         baseline_cases_path=baseline_cases_path, suites=suites, output_root=output_root, model=model,
         thinking=thinking, provider_mode=provider_mode, timeout_seconds=timeout_seconds, pi_bin=pi_bin,
@@ -1493,14 +1546,54 @@ def run_benchmark_suite(
     if grader_model is not None:
         eval_set_kwargs["model_roles"] = {**(eval_set_kwargs.get("model_roles") or {}), "grader": grader_model}
     directory = Path(log_dir).expanduser()
+    replay_directory = directory / "auto_replay_logs"
+    if replay_directory.is_dir():
+        # Inspect recursively lists logs, including replays from earlier invocations.
+        eval_set_kwargs.setdefault("log_dir_allow_dirty", True)
     ok, logs = inspect_ai.eval_set(
         tasks, log_dir=str(directory), model=model, max_tasks=max_tasks, max_samples=max_samples,
         max_connections=max_connections, retry_attempts=retry_attempts, display=display, **eval_set_kwargs,
     )
-    summary = summarize_benchmark_suite(logs)
+    replay_logs = []
+    if auto_replay_errors and not no_llm:
+        replay_tasks = _build_judge_replay_tasks(
+            logs, output_root, shard_budget=shard_budget, judge_options={
+                "judge_model": judge_model, "judge_thinking": judge_thinking,
+                "use_inspect_grader": use_inspect_grader, "judge_cache": judge_cache,
+            },
+        )
+        if replay_tasks:
+            replay_kwargs = {"log_dir_allow_dirty": True}
+            if "model_roles" in eval_set_kwargs:
+                replay_kwargs["model_roles"] = eval_set_kwargs["model_roles"]
+            _, replay_logs = inspect_ai.eval_set(
+                replay_tasks, log_dir=str(replay_directory), model="none/none", max_tasks=max_tasks,
+                max_samples=max_samples, max_connections=max_connections, retry_attempts=retry_attempts,
+                display=display, **replay_kwargs,
+            )
+
+    all_logs = [*logs, *replay_logs]
+    if replay_logs:
+        from report import load_suite_eval_logs
+
+        merged = load_suite_eval_logs(all_logs)["summary"]
+        summary = {
+            "total_score": merged["total_score"],
+            "suites": {
+                name: {key: scores[key] for key in (*_SUITE_SUMMARY_KEYS, "weight")}
+                for name, scores in merged["suites"].items()
+            },
+            "pit_compliant": merged["pit_compliant"],
+            "compliance_passed": merged["compliance_passed"],
+        }
+    else:
+        summary = summarize_benchmark_suite(logs)
     md_path = html_path = None
     if generate_report:
         from report import write_suite_report
 
-        md_path, html_path = write_suite_report(logs, directory, stem=report_stem)
-    return {"ok": ok, "logs": logs, "summary": summary, "report_md": md_path, "report_html": html_path}
+        md_path, html_path = write_suite_report(all_logs, directory, stem=report_stem)
+    return {
+        "ok": ok, "logs": logs, "summary": summary, "report_md": md_path, "report_html": html_path,
+        "replay_logs": replay_logs,
+    }

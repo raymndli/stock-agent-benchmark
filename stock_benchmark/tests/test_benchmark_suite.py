@@ -1,4 +1,5 @@
 import json
+from inspect import signature
 from unittest.mock import Mock
 
 import pytest
@@ -104,6 +105,18 @@ def test_suite_defaults_and_optional_baseline(baseline_cases):
     tasks = stock_eval_suite(baseline_cases)
     assert [task.name for task in tasks] == TASK_NAMES
     assert tasks[-1].dataset[0].id == "legacy"
+
+
+def test_judge_cache_defaults_to_enabled():
+    entrypoints = (
+        inspect_eval.stock_benchmark, inspect_eval.stock_replay,
+        inspect_eval.stock_accuracy, inspect_eval.stock_accuracy_replay,
+        inspect_eval.stock_mt_state, inspect_eval.stock_mt_state_replay,
+        inspect_eval.stock_mt_compliance, inspect_eval.stock_mt_compliance_replay,
+        stock_eval_suite, inspect_eval.run_benchmark_suite,
+    )
+    for entrypoint in entrypoints:
+        assert signature(entrypoint).parameters["judge_cache"].default is True, entrypoint.__name__
 
 
 def test_suite_selection_preserves_order(baseline_cases):
@@ -257,6 +270,7 @@ def test_run_benchmark_suite_automatically_writes_reports(tmp_path, monkeypatch)
         retry_attempts=1, display="none", limit=1, model_roles={"other": "provider/other"},
     )
     assert result["ok"] is True and result["logs"] is logs
+    assert result["replay_logs"] == []
     assert result["summary"] == summarize_benchmark_suite(logs)
     assert result["summary"]["total_score"] == pytest.approx(75)
     assert result["summary"]["pit_compliant"] is True
@@ -290,6 +304,7 @@ def test_run_benchmark_suite_report_options_on_partial_completion(tmp_path, base
     )
     assert result["ok"] is False and result["logs"] is logs
     assert result["summary"]["total_score"] == 70
+    assert eval_set.call_args.kwargs["max_connections"] == 32
     assert "model_roles" not in eval_set.call_args.kwargs
     if generate_report:
         assert result["report_md"] == log_dir / "partial_scores.md"
@@ -299,3 +314,132 @@ def test_run_benchmark_suite_report_options_on_partial_completion(tmp_path, base
     else:
         assert result["report_md"] is result["report_html"] is None
         assert not log_dir.exists()
+
+
+def judge_sample(task, case_id, total, *, status="ok", run_id=None, explanation=None, **checks):
+    return EvalSample(
+        id=case_id, epoch=1, input="", target="", metadata={"case_id": case_id},
+        store={"run_result": {"run_id": run_id}} if run_id else {},
+        scores={f"{task}_scorer": Score(
+            value={"total_score": total, "pit_compliant": 1, **checks},
+            metadata={"judge_status": status}, explanation=explanation,
+        )},
+    )
+
+
+@pytest.mark.parametrize(("suite", "task", "total", "status", "run_id", "default_dir"), [
+    ("accuracy", "stock_accuracy", 10, "error", "failed-run", None),
+    ("state", "stock_mt_state", None, "ok", None, "DEFAULT_MT_STATE_OUTPUT_DIR"),
+    ("compliance", "stock_mt_compliance", 0, "error", "failed-run", "DEFAULT_MT_COMPLIANCE_OUTPUT_DIR"),
+])
+def test_run_benchmark_suite_replays_failed_judging(tmp_path, monkeypatch, suite, task, total, status, run_id, default_dir):
+    log_dir = tmp_path / "logs"
+    output_root = tmp_path / "traces" if default_dir is None else None
+    traces = (output_root or tmp_path) / task
+    traces.mkdir(parents=True)
+    if default_dir:
+        monkeypatch.setattr(inspect_eval, default_dir, traces)
+    rows = [
+        {"case_id": case, "run_id": run, "case": {"case_id": case, "prompt": "test"},
+         "session_trace_path": f"{run}/session_trace.json"}
+        for case, run in (("failed-case", "failed-run"), ("successful-case", "good-run"))
+    ]
+    if run_id:
+        rows.append(rows[0] | {"run_id": "older-run"})
+    (traces / "results.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    fetch = TASK_NAMES[0]
+    primary = make_log(task, samples=[
+        judge_sample(task, "failed-case", total, status=status, run_id=run_id, explanation="Original judge result"),
+        judge_sample(task, "successful-case", 60),
+    ])
+    if suite == "accuracy":
+        log_dir.mkdir()
+        saved = log_dir / "primary.eval"
+        write_eval_log(primary, saved)
+        primary = read_eval_log(saved, header_only=True)
+    logs = [primary, make_log(fetch, samples=[judge_sample(fetch, "fetch-case", None, status="error")])]
+    checks = {"compliance_passed": 1} if suite == "compliance" else {}
+    replay_logs = [make_log(f"{task}_replay", samples=[
+        judge_sample(task, "failed-case", 100, run_id="failed-run", explanation="Recovered judge result", **checks),
+    ])]
+    eval_set = Mock(side_effect=[(True, logs), (True, replay_logs)])
+    monkeypatch.setattr(inspect_eval.inspect_ai, "eval_set", eval_set)
+    factories = {
+        name: Mock(wraps=getattr(inspect_eval, name))
+        for name in ("stock_accuracy_replay", "stock_mt_state_replay", "stock_mt_compliance_replay")
+    }
+    for name, factory in factories.items():
+        monkeypatch.setattr(inspect_eval, name, factory)
+    cache = CachePolicy(expiry="1h")
+
+    result = inspect_eval.run_benchmark_suite(
+        log_dir, suites=(suite, "fetch"), output_root=output_root, model="deepseek/agent",
+        grader_model="provider/grader", model_roles={"other": "provider/other"}, judge_model="custom-judge",
+        judge_thinking="high", shard_budget=3, use_inspect_grader=False, judge_cache=cache,
+        max_tasks=2, max_samples=3, max_connections=5, retry_attempts=1, display="none", sample_id="failed-case",
+    )
+
+    assert result["ok"] is True and result["logs"] is logs and result["replay_logs"] is replay_logs
+    assert result["summary"] == {
+        "total_score": 80,
+        "pit_compliant": True,
+        "compliance_passed": True if checks else None,
+        "suites": {
+            task: {"total_score": 80, "weight": 1, "pit_compliant": 1, "compliance_passed": checks.get("compliance_passed")},
+            fetch: {"total_score": None, "weight": 0, "pit_compliant": 1, "compliance_passed": None},
+        },
+    }
+    options = {"run_id": run_id} if run_id else {}
+    if suite == "accuracy":
+        options["shard_budget"] = 3
+    for name, factory in factories.items():
+        if name == f"{task}_replay":
+            factory.assert_called_once_with(
+                results_path=traces, case_id="failed-case", judge_model="custom-judge", judge_thinking="high",
+                use_inspect_grader=False, judge_cache=cache, **options,
+            )
+        else:
+            factory.assert_not_called()
+    assert eval_set.call_count == 2
+    (replay_task,), = eval_set.call_args.args
+    assert replay_task.name == f"{task}_replay"
+    assert [sample.id for sample in replay_task.dataset] == ["failed-run"]
+    assert eval_set.call_args.kwargs == {
+        "log_dir": str(log_dir / "auto_replay_logs"), "model": "none/none",
+        "model_roles": {"other": "provider/other", "grader": "provider/grader"},
+        "max_tasks": 2, "max_samples": 3, "max_connections": 5, "retry_attempts": 1, "display": "none",
+        "log_dir_allow_dirty": True,
+    }
+    for key in ("report_md", "report_html"):
+        content = result[key].read_text(encoding="utf-8")
+        assert "80.00" in content and "Recovered judge result" in content
+        assert "Original judge result" not in content
+        assert "failed-case" in content and "successful-case" in content
+
+
+@pytest.mark.parametrize(("total", "status", "options", "with_traces"), [
+    (0, "ok", {}, True),
+    (None, "error", {"auto_replay_errors": False}, True),
+    (None, "error", {"no_llm": True}, True),
+    (None, "error", {}, False),
+])
+def test_run_benchmark_suite_skips_auto_replay(tmp_path, monkeypatch, total, status, options, with_traces):
+    task = "stock_accuracy"
+    traces = tmp_path / "traces"
+    if with_traces:
+        (traces / task).mkdir(parents=True)
+    logs = [make_log(task, samples=[judge_sample(task, "case", total, status=status)])]
+    eval_set = Mock(return_value=(True, logs))
+    factory = Mock()
+    monkeypatch.setattr(inspect_eval.inspect_ai, "eval_set", eval_set)
+    monkeypatch.setattr(inspect_eval, "stock_accuracy_replay", factory)
+
+    result = inspect_eval.run_benchmark_suite(
+        tmp_path / "logs", suites=("accuracy",), output_root=traces, generate_report=False, **options,
+    )
+
+    assert eval_set.call_count == 1
+    factory.assert_not_called()
+    assert result["replay_logs"] == []
+    assert result["summary"] == summarize_benchmark_suite(logs)

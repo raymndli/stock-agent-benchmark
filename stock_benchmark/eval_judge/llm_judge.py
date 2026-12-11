@@ -34,7 +34,7 @@ from .loader import FOUR_TOOLS, PUBLICATION_TOOLS, SIX_TOOLS, STATEMENTS, CallRe
 CompletionFn = Callable[[list[Record], Record], Awaitable[Record]]
 
 SHARD_EVIDENCE_BUDGET = 25_000
-_SHARD_CONCURRENCY = 6
+_SHARD_CONCURRENCY = 12
 _MISSING_VERDICT = "MISSING_VERDICT"
 TRACK_A_STATUSES = ("PASS", "FAIL", "MISSING", "NA")
 HARD_ERROR_LABELS = ("VALUE_OR_UNIT_ERROR", "MISATTRIBUTION", "UNSUPPORTED_HALLUCINATION")
@@ -755,7 +755,7 @@ async def run_llm_judge(
     thinking: str | None = None,
     base_url: str | None = None,
     api_key: str | None = None,
-    timeout: float = 420.0,
+    timeout: float = 600.0,
     transport: httpx.AsyncBaseTransport | None = None,
     shard_budget: int = SHARD_EVIDENCE_BUDGET,
     span_factory=None,
@@ -794,7 +794,6 @@ async def run_llm_judge(
         "thinking": {"type": "enabled" if thinking in THINKING_LEVELS else "disabled"},
     }
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
     semaphore = asyncio.Semaphore(_SHARD_CONCURRENCY)
 
     async def execute(client: httpx.AsyncClient | None, shard: Record) -> tuple[Record, Record, str | None]:
@@ -882,9 +881,7 @@ async def run_llm_judge(
             await _shard_event(on_shard_event, "start", telemetry)
             parsed = None
             try:
-                async with asyncio.timeout_at(deadline):
-                    if loop.time() >= deadline:
-                        raise TimeoutError
+                async with asyncio.timeout(timeout):
                     parsed = await request(payload, max_attempts=3)
                     if (retry := _retry_payload(payload, parsed)) is not None:
                         telemetry["missing_retried"] = True
